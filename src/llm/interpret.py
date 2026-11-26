@@ -1,5 +1,6 @@
-"""Ask a local LLM (Ollama, e.g. Gemma) to analyze our FIMM replication results and propose a
-hypothesis for each headline drug, then CHECK what it says against the real numbers.
+"""Ask a local LLM (Ollama, e.g. Gemma) to analyze the whole team's results (src/llm/team_results.md plus
+the FIMM replication tables) and propose a hypothesis for each headline drug, then CHECK what it says
+against the real numbers.
 
     python -m src.validation.fimm_pear1          # make the results first
     python -m src.llm.interpret                  # talk to Ollama
@@ -33,15 +34,22 @@ DEFAULT_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 if not DEFAULT_HOST.startswith("http"):
     DEFAULT_HOST = "http://" + DEFAULT_HOST
 
-# Facts from the team's own results write-up (Nov 21). Edit here if those numbers change.
-TEAM_FACTS = [
-    "Survival: PEAR1 predicts overall survival in patients under 45, adjusted for age, cytogenetic risk, HSC-like state and its own gene module: pooled Beat AML + TCGA hazard ratio 2.67 per SD (95% CI 1.50 to 4.74), 39 deaths. In all ages pooled the hazard ratio is 1.01 (0.80 to 1.26).",
-    "Beat AML alone, under 45: hazard ratio 1.90 (0.79 to 4.59), 21 deaths, p = 0.15. TCGA alone, under 45: 3.54 (1.32 to 9.51), 18 deaths. PEAR1 and its gene module (module 3) correlate at about 0.8.",
-    "Beat AML drug screen (122 drugs, ~87 young patients per drug), adjusted for HSC-like and age: 53 drugs have q < 0.10 in the young, mostly toward resistance. No drug shows a significant PEAR1 x young interaction, so the drug pattern is not age-specific while the survival effect is.",
-    "In Beat AML, trametinib sensitivity of PEAR1-high tumors survives adjustment for RAS-pathway mutations and the monocytic state (effect -0.25, 95% CI -0.49 to -0.01).",
-    "Genes correlated with PEAR1 are enriched for TNF-alpha/NF-kB, interferon and inflammatory response signatures (NES 3.2) and depleted for oxidative phosphorylation and fatty-acid metabolism (q < 0.01).",
-    "Ex vivo cytarabine AUC did not predict clinical remission (AUROC 0.51), so all drug findings are hypothesis-generating, not treatment advice.",
-]
+TEAM_DOC = Path(__file__).with_name("team_results.md")   # one fact per bullet; edit this file, not the code
+
+
+def load_team_facts() -> list[str]:
+    """Bullets of team_results.md, each prefixed with its section name (the ## heading)."""
+    if not TEAM_DOC.exists():
+        sys.exit(f"Missing {TEAM_DOC}. It holds the team's results as one bullet per fact.")
+    facts, section = [], ""
+    for line in TEAM_DOC.read_text().splitlines():
+        if line.startswith("## "):
+            section = re.sub(r"\s*\(.*?\)\s*$", "", line[3:]).strip()
+        elif line.startswith("- "):
+            facts.append(f"[{section}] {line[2:].strip()}")
+    return facts
+
+
 LIMITS = [
     "FIMM measures drug response as sDSS (normalised to healthy controls, higher = more sensitive); Beat AML uses AUC. We use minus sDSS so higher = more resistant in both.",
     "Stemness is adjusted with LSC17 in BOTH cohorts (the same method), but the earlier Beat AML analysis used the van Galen HSC-like score, which is not available for FIMM, so these results are not directly comparable to that earlier adjustment.",
@@ -95,7 +103,7 @@ def build_evidence() -> list[tuple[str, str]]:
     for _, r in sig.iterrows():
         mech = r["mechanism"] if isinstance(r["mechanism"], str) else "unknown mechanism"
         ev.append(f"Drug {r['drug_fimm']} ({mech[:70]}): Beat AML effect {r['beta_beat']:+.2f} (q = {r['q_beat']:.3f}), FIMM effect {r['beta_fimm']:+.2f} (p = {r['p_fimm']:.3f}).")
-    ev += ["Team result: " + f for f in TEAM_FACTS]
+    ev += ["Team result " + f for f in load_team_facts()]
     ev += ["Limitation: " + f for f in LIMITS]
     return [(f"E{i}", text) for i, text in enumerate(ev, 1)]
 
@@ -106,7 +114,7 @@ Rules:
 2. Never invent numbers, p-values, drug names or studies. If something is not in the evidence, say it is unknown.
 3. General biology ideas are allowed ONLY inside "hypotheses", and each must be marked speculative.
 4. These are ex vivo and retrospective associations. Do not use causal wording like "PEAR1 drives" or "causes", and do not give treatment advice.
-5. "strength": use "strong" ONLY for a single pre-stated drug that replicated with two-sided p < 0.01. Correlations, sign tests and counts across many drugs are at most "moderate". Borderline, one-sided-only or not-replicated results are "weak".
+5. "strength": use "strong" ONLY for a result marked "Held-out confirmed" or "Result: replicated" (confirmed on held-out or independent data with an interval excluding zero or two-sided p < 0.01). Correlations, sign tests and counts across many drugs are at most "moderate". Borderline, one-sided-only, internal-only or not-replicated results are "weak".
 6. Do not contradict the evidence. For example, if a result survives an adjustment, do not propose that the adjusted factor explains it.
 7. Stemness (LSC17) is ALREADY adjusted for, and the venetoclax effect stayed. So a hypothesis must not say that general stemness alone explains a drug result; it must propose something beyond it (for example inflammatory signaling or a specific pathway).
 8. The trametinib effect survives adjustment for RAS-pathway MUTATIONS, so do not explain it by RAS mutations. A hypothesis about signaling dependence (for example MAPK/ERK) is allowed if marked speculative.
@@ -121,8 +129,8 @@ SCHEMA = """{
 }"""
 
 TASK = """Task (do only these two things):
-1) Analyze the results: what replicated in FIMM, what did not, and how strong each result is. Give 3 to 6 findings, each citing evidence ids.
-2) Propose a hypothesis for each of the three pre-stated drugs (Venetoclax, Trametinib, Panobinostat) explaining why PEAR1-high cells react the way they do. For a drug that did not replicate, explain what might account for that. Give exactly one hypothesis per drug and cite the evidence it rests on.
+1) Analyze the combined results of the whole project (the drug recommender, the clinical validation, the PEAR1 work and the FIMM replication): what is solid, what is weak or did not replicate, and where the analyses agree or conflict. Give 5 to 8 findings, each citing evidence ids.
+2) Propose a hypothesis for each of the three pre-stated drugs (Venetoclax, Trametinib, Panobinostat) explaining why PEAR1-high cells react the way they do. Use the recommender and maturation-state evidence where it applies. For a drug that did not replicate, explain what might account for that. Give exactly one hypothesis per drug and cite the evidence it rests on.
 Return JSON in exactly this shape:
 """
 
@@ -149,7 +157,7 @@ def installed_models(host: str) -> list[str]:
 
 def chat(host: str, model: str, system: str, user: str, temperature: float = 0.2, timeout: int = 900) -> str:
     payload = {"model": model, "stream": False, "format": "json", "think": False,
-               "options": {"temperature": temperature, "num_ctx": 8192, "num_predict": 3000},
+               "options": {"temperature": temperature, "num_ctx": 16384, "num_predict": 3000},
                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     try:
         return _post(host, "/api/chat", payload, timeout)["message"]["content"]
@@ -266,7 +274,8 @@ def cap_strength(report: dict, evidence) -> int:
     n = 0
     for f in report.get("findings", []):
         if str(f.get("strength", "")).lower() == "strong":
-            if not any("Result: replicated" in text.get(i, "") for i in f.get("evidence", []) if isinstance(i, str)):
+            if not any(("Result: replicated" in text.get(i, "") or "Held-out confirmed" in text.get(i, ""))
+                       for i in f.get("evidence", []) if isinstance(i, str)):
                 f["strength"], f["strength_note"] = "moderate", "downgraded from strong by the script"
                 n += 1
     return n
@@ -279,7 +288,7 @@ def render_md(report, critic, check, evidence, model) -> str:
     def mark(path):
         return " ⚠" if any(k == path or k.startswith(path + ".") for k in fl) else ""
 
-    L = [f"# LLM interpretation of the FIMM replication ({model})", "",
+    L = [f"# LLM analysis of the combined project results ({model})", "",
          f"Automatic check of the numbers in the model's text: {check['numbers_checked']} checked, "
          f"{check['numbers_unsupported']} do not match the evidence they cite, {check['numbers_uncited']} cite no evidence at all; "
          f"{len(fl)} item(s) flagged ⚠ in total (also unknown evidence ids or findings with no evidence).",
@@ -326,7 +335,9 @@ def main() -> None:
     evidence = build_evidence()
     prompt = build_prompt(evidence)
     (OUT / "prompt.txt").write_text(f"SYSTEM:\n{SYSTEM}\n\nUSER:\n{prompt}\n")
-    print(f"evidence items: {len(evidence)} | prompt saved to {OUT / 'prompt.txt'}")
+    print(f"evidence items: {len(evidence)} | about {len(prompt) // 4} tokens | prompt saved to {OUT / 'prompt.txt'}")
+    if len(prompt) // 4 > 11000:
+        print("warning: the prompt is close to the 16k context window; shorten team_results.md or the reply may be cut off")
     if a.dry_run:
         return
 
