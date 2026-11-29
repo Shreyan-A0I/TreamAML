@@ -52,7 +52,7 @@ ALIASES = {"FAM30A": ["KIAA0125"], "BEX3": ["NGFRAP1"], "ADGRG1": ["GPR56"], "SM
            "NYNRIN": ["KIAA1305"]}
 
 
-# ----------------------------------------------------------------------------- helpers
+# --- helpers
 def zscore(s: pd.Series) -> pd.Series:
     return (s - s.mean()) / s.std(ddof=1)
 
@@ -97,7 +97,7 @@ def drug_effects(resp: pd.DataFrame, cov: pd.DataFrame, adjust: list[str]) -> pd
     return pd.DataFrame(rows).set_index("drug")
 
 
-# ----------------------------------------------------------------------------- Beat AML
+# --- Beat AML
 def load_beat() -> dict:
     from src.load import COLS, build_modeling_frame
     f = build_modeling_frame(verbose=False)
@@ -113,7 +113,7 @@ def load_beat() -> dict:
     return {"X": X, "auc": auc, "cov": cov, "label_to_id": label_to_id}
 
 
-# ----------------------------------------------------------------------------- FIMM
+# --- FIMM
 def load_fimm(d: Path) -> dict:
     ann = pd.read_excel(d / "File_0_Common_sample_annotation_252S.xlsx")
     ann["Disease status"] = ann["Disease status"].str.strip()
@@ -146,7 +146,7 @@ def load_fimm(d: Path) -> dict:
             "status": both["Disease status"]}
 
 
-# ----------------------------------------------------------------------------- scores
+# --- scores
 def add_scores(cov: pd.DataFrame, expr: pd.DataFrame, lsc_ids: dict[str, float]) -> pd.DataFrame:
     """expr: samples x Ensembl id (log scale). Adds z-scored pear1 and lsc columns."""
     w = pd.Series(lsc_ids)
@@ -157,7 +157,7 @@ def add_scores(cov: pd.DataFrame, expr: pd.DataFrame, lsc_ids: dict[str, float])
     return cov
 
 
-# ----------------------------------------------------------------------------- main
+# --- main
 def main(fimm_dir: Path) -> None:
     TABLES.mkdir(parents=True, exist_ok=True)
     FIGS.mkdir(parents=True, exist_ok=True)

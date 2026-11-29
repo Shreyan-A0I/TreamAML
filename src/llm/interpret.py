@@ -1,20 +1,14 @@
-"""Ask a local LLM (Ollama, e.g. Gemma) to analyze the whole team's results (src/llm/team_results.md plus
-the FIMM replication tables) and propose a hypothesis for each headline drug, then CHECK what it says
-against the real numbers.
+"""Ask a local LLM (Ollama, e.g. Gemma) to analyze the team's results (src/llm/team_results.md plus the
+FIMM replication tables) and propose a hypothesis for each headline drug, then check what it says.
 
-    python -m src.validation.fimm_pear1          # make the results first
-    python -m src.llm.interpret                  # talk to Ollama
-    python -m src.llm.interpret --dry-run        # just write the prompt, no model call
+    python -m src.validation.fimm_pear1          # make the FIMM results first
+    python -m src.llm.interpret                  # needs Ollama running
+    python -m src.llm.interpret --dry-run        # write the prompt only
     python -m src.llm.interpret --model gemma4 --critic
 
-Why the checker matters: LLMs sound confident even when a number is made up. Every numbered
-fact the model is allowed to use is given an id (E1, E2, ...). After it answers we
-  1. flag any evidence id it cites that does not exist,
-  2. flag any number that does not appear (at the model's own rounding) in the evidence it cited for that statement,
-  3. flag numbers that cite nothing, and findings that cite no evidence at all.
-The model never sees or changes the checker. Flagged lines are marked in the report.
-
-Needs only the standard library. Ollama must be running on the same machine (ollama serve).
+Every fact the model may use gets an id (E1, E2, ...). The checker then flags unknown ids, numbers that do
+not match the evidence cited, numbers with no citation, findings with no evidence, and drugs with no
+hypothesis. Flagged lines are marked with a warning sign in the report. Standard library only.
 """
 from __future__ import annotations
 
@@ -57,7 +51,7 @@ LIMITS = [
 ]
 
 
-# ----------------------------------------------------------------------------- evidence
+# --- evidence
 def build_evidence() -> list[tuple[str, str]]:
     import pandas as pd
     s = json.loads((TABLES / "fimm_pear1_summary.json").read_text())
@@ -142,7 +136,7 @@ def build_prompt(evidence: list[tuple[str, str]]) -> str:
     return f"Evidence:\n{lines}\n\n{TASK}{SCHEMA}"
 
 
-# ----------------------------------------------------------------------------- Ollama
+# --- Ollama
 def _post(host: str, path: str, payload: dict, timeout: int) -> dict:
     req = urllib.request.Request(host.rstrip("/") + path, data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json"})
@@ -200,7 +194,7 @@ def ask_json(host, model, system, user, retries=1) -> dict:
     sys.exit("The model did not return valid JSON after a retry. Try a larger model or --model.")
 
 
-# ----------------------------------------------------------------------------- checker
+# --- checker
 COMMON_THRESHOLDS = {"0.05", "0.01", "0.001", "0.10", "0.1"}
 NUM = re.compile(r"(?<![A-Za-z0-9.])[-+]?\d+(?:\.\d+)?")
 ID = re.compile(r"\bE\d+\b")
@@ -281,7 +275,7 @@ def cap_strength(report: dict, evidence) -> int:
     return n
 
 
-# ----------------------------------------------------------------------------- report
+# --- report
 def render_md(report, critic, check, evidence, model) -> str:
     fl = check["flags"]
 
