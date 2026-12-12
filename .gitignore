@@ -59,3 +59,6 @@ reports/final_report/latex/*.fls
 reports/final_report/latex/*.log
 reports/final_report/latex/*.out
 reports/final_report/latex/*.synctex.gz
+
+# Run logs
+results/logs/

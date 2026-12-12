@@ -6,7 +6,8 @@ Cohort: Beat AML diagnosis RNA-seq specimens of patients given standard inductio
 chemotherapy with a recorded response. Develop with repeated nested CV in Waves1+2;
 the pre-declared winner (best mean outer AUROC) is refit on all Waves1+2 and
 scored ONCE on Waves3+4: AUROC (bootstrap CI), calibration, decision curve,
-split-conformal prediction sets (90%), subgroup AUROC.
+split-conformal prediction sets (90%), subgroup AUROC, and sensitivity against
+ELN alone at one matched specificity (threshold fixed on training out-of-fold).
 A drug-response feature set is evaluated on the subset with a drug screen.
 """
 from __future__ import annotations
@@ -15,11 +16,12 @@ import warnings
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
 from sklearn.impute import IterativeImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.model_selection import GridSearchCV, RepeatedStratifiedKFold, StratifiedKFold, cross_val_predict
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -95,6 +97,37 @@ def net_benefit(y, p, thr):
     return tp / n - fp / n * thr / (1 - thr)
 
 
+def operating_point(yt, preds, cut):
+    """Sensitivity of each model on the locked test set at one matched specificity.
+
+    yt: 0/1 refractory, preds: {label: probability}, cut: winner threshold from training OOF.
+    The ELN threshold is moved to the specificity the winner achieves, so only
+    sensitivity differs. McNemar compares the two flags among refractory patients.
+    """
+    flag = {"winner": preds["winner"] >= cut}
+    spec = 1 - flag["winner"][yt == 0].mean()
+    q = np.quantile(preds["ELN only"], spec)  # same share of non-events flagged
+    flag["ELN only"] = preds["ELN only"] >= q
+    rows = []
+    for k, f in flag.items():
+        rows.append({"model": k, "threshold": cut if k == "winner" else q,
+                     "sensitivity": f[yt == 1].mean(), "specificity": 1 - f[yt == 0].mean(),
+                     "flagged": int(f.sum()), "PPV": yt[f].mean() if f.any() else np.nan,
+                     "NPV": 1 - yt[~f].mean() if (~f).any() else np.nan})
+    a, b = flag["winner"][yt == 1], flag["ELN only"][yt == 1]
+    n01, n10 = int((a & ~b).sum()), int((~a & b).sum())
+    p = stats.binomtest(n01, n01 + n10, 0.5).pvalue if n01 + n10 else np.nan
+    rng = np.random.default_rng(1)
+    d = [np.mean(a[i]) - np.mean(b[i]) for i in rng.integers(0, len(a), (1000, len(a)))]
+    out = pd.DataFrame(rows)
+    out["n_refractory"] = int((yt == 1).sum())
+    out["d_sensitivity"] = [np.mean(a) - np.mean(b), np.nan]
+    out["d_lo"], out["d_hi"] = np.percentile(d, 2.5), np.percentile(d, 97.5)
+    out["mcnemar_only_winner"], out["mcnemar_only_eln"], out["mcnemar_p"] = n01, n10, p
+    out.to_csv(RESULTS / "induction_operating.csv", index=False)
+    print(out.round(3).to_string(index=False))
+
+
 def main():
     X, y, info, ve = cohort()
     exprs = [c for c in X.columns if c.startswith(("ct.", "me.")) or c in ("PEAR1", "LSC17")]
@@ -132,7 +165,7 @@ def main():
     # pre-declared winner among sets available for every patient (drug set evaluated on a subset)
     full = cv[~cv.features.str.endswith("drug factors")].sort_values("cv_auroc", ascending=False).iloc[0]
     print("winner:", full.to_dict())
-    test_rows = []
+    test_rows, preds, cut = [], {}, {}
     for label, fs, mname in [("winner", full.features, full.model), ("ELN only", "ELN", "logistic L2")]:
         cols = FEATURE_SETS[fs]
         model, grid = MODELS[mname]
@@ -158,6 +191,9 @@ def main():
             # split conformal: calibration scores = out-of-fold probabilities in Waves1+2
             oof = cross_val_predict(gs.best_estimator_, Xtr[cols], ytr, cv=StratifiedKFold(5, shuffle=True, random_state=2),
                                     method="predict_proba")
+            # Youden cut-off from training out-of-fold probabilities only
+            fpr, tpr, thr = roc_curve(ytr, oof[:, 1])
+            cut["winner"] = float(thr[np.argmax(tpr - fpr)])
             s_cal = 1 - oof[np.arange(len(ytr)), ytr.to_numpy()]
             qhat = np.quantile(s_cal, np.ceil((len(s_cal) + 1) * 0.9) / len(s_cal))
             P = np.c_[1 - p, p]
@@ -183,7 +219,10 @@ def main():
                 coef = pd.Series(gs.best_estimator_[-1].coef_[0], index=cols).sort_values()
                 coef[coef != 0].to_csv(RESULTS / "induction_coefs.csv")
                 print("coefficients (refractory +):\n", coef[coef.abs() > 1e-6].round(3).to_string())
+        preds[label] = p
         test_rows.append(rec)
+    operating_point(y[~tr].to_numpy(), preds, cut["winner"])
+
     t = pd.DataFrame(test_rows)
     t.to_csv(RESULTS / "induction_test.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 30):
