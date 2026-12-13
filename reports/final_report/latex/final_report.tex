@@ -575,21 +575,7 @@ Molecular profiles at diagnosis, and in particular the tumor's maturation state,
 
 \appendix
 \section{Exploratory data analysis of Waves1+2 and Waves3+4}\label{app:explore}
-We explored both waves before modelling, using the same training (Waves1+2) and test (Waves3+4) split as the main analysis. Each figure is summarized below with what it shows and why it matters for the design.
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figures/exploration/stage_tissue.png}
-\caption{Specimen tissue (left) and disease stage at sampling (right) by split. The test split has more initial-diagnosis samples (82\% vs 75\%) and fewer residual-disease samples (7\% vs 21\%). Because stage differs, de novo status, a model feature, only partly captures it.}
-\label{fig:stage}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=0.75\linewidth]{figures/exploration/eln.png}
-\caption{ELN2017 risk group by split. About one patient in four has no risk call, and the test split has more adverse (32\% vs 27\%) and intermediate (21\% vs 15\%) patients. ELN2017 therefore needs a plan for missing values before it is used as a covariate.}
-\label{fig:eln}
-\end{figure}
+We explored both waves before modelling, using the same training (Waves1+2) and test (Waves3+4) split as the main analysis. The figures below are the ones the main text draws on; each is summarized with what it shows and why it matters for the design.
 
 \begin{figure}[ht]
 \centering
@@ -600,30 +586,9 @@ We explored both waves before modelling, using the same training (Waves1+2) and 
 
 \begin{figure}[ht]
 \centering
-\includegraphics[width=0.75\linewidth]{figures/exploration/drug_counts.png}
-\caption{Patients tested per drug, by split. The exploration used stricter thresholds (at least 150 training and 50 test patients, giving 91 drugs). The main analysis keeps 116 drugs with at least 60 training patients. Venetoclax, cytarabine and lenvatinib sit just below the exploration threshold, so the wider cutoff is what keeps them in.}
-\label{fig:drugcounts}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figures/exploration/missingness.png}
-\caption{Which drugs were measured for which patients (black = measured). Missingness follows patients and drugs rather than chance, so each drug is modelled on the patients who were tested with it.}
-\label{fig:missing}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
 \includegraphics[width=0.75\linewidth]{figures/exploration/drug_drug_corr.png}
 \caption{Spearman correlation of AUC between drugs in training patients, ordered by mean AUC. The median pairwise correlation is 0.29, so a patient resistant to one drug is often resistant to others. This shared factor motivates the drug-standardized target.}
 \label{fig:drugcorr}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figures/exploration/celltype_scores.png}
-\caption{The six van Galen cell-type scores by split. The distributions overlap well, so a projection fitted on Waves1+2 transfers to Waves3+4.}
-\label{fig:celltype}
 \end{figure}
 
 \begin{figure}[ht]
