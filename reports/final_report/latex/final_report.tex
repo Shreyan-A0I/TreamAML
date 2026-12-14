@@ -30,71 +30,40 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-Ex vivo drug screens show which drugs kill a patient's leukemia cells, but they need fresh cells, take weeks, and run at few centers, whereas sequencing is routine. \citet{bottomly2022} showed \emph{descriptively} that ex vivo drug response in Beat AML tracks a tumor's maturation state. We turn that observation into two predictive models and test both on data held back until the models were frozen. First, who needs an alternative to standard induction: gradient boosting on routine diagnosis data reaches AUROC $0.81$ (95\% CI $[0.72, 0.88]$) on a locked later wave, against $0.65$ $[0.55, 0.74]$ for ELN 2022 risk alone; at a matched false-positive rate it identifies 85\% of refractory patients against 58\% (paired difference $+0.27$ $[0.12, 0.42]$, $p=0.012$). Second, which drug to give instead: a per-drug ridge model ranks 116 drugs within each patient from mutations, fusions, clinical variables, maturation scores, co-expression modules, PEAR1 and LSC17. Its top five drugs are truly sensitive for 46\% of held-out patients (precision@5), against 38\% for genotype-matched rules and 25\% by chance; full-ranking Spearman is $0.27$ against $0.07$. The gain replicates in FIMM, an independent Finnish cohort with a different assay (precision@5 $0.32$ vs $0.25$ for the rules, paired gain $+0.073$ $[0.024, 0.121]$, against $+0.074$ on the Beat AML holdout), and it is largest in patients without an actionable lesion, where the rules do no better than chance. Maturation features carry most of that gain, and prediction is best for venetoclax (Spearman $0.77$ holdout, $0.56$ in FIMM), consistent with progenitor-versus-monocytic BCL2 dependence \citep{bottomly2022,pei2020}. PEAR1, a prognostic marker in the source study, also tracks drug response: of three associations fixed in Beat AML before FIMM was analysed, venetoclax resistance replicated ($+0.42$ SD per SD of PEAR1, $p=0.002$), trametinib sensitivity was borderline and panobinostat sensitivity did not replicate. A local language model given the project's findings as 79 numbered facts drafted one mechanism per drug under an automatic citation check; its venetoclax mechanism, that PEAR1-high tumors are monocytic, failed a direct test. Two clinical tests were negative and we report them as such: neither observed nor predicted ex vivo cytarabine sensitivity was associated with induction response (odds ratio $1.02$ per SD, $[0.67, 1.54]$, $p=0.94$, $n=145$), and a survival association in Beat AML (HR $1.33$ per SD, $[1.09, 1.62]$, $p=0.005$) did not replicate in TCGA-LAML (HR $0.94$, $[0.74, 1.19]$). The recommender's output is a shortlist worth screening, not a treatment decision.
+Standard induction chemotherapy for acute myeloid leukemia is assigned by ELN 2022 risk, a classification based on cytogenetics and mutations. Most patients receieve standard chemotherapy, but it fails about 30\% of patients, and this result is not know until after 4--5 weeks, when they are most vulnerable and their next treatment is hardest to choose. Ex vivo drug screens could guide that choice, but they are too expensive for routine use and have a high failure rate. \citet{bottomly2022} showed that a maturation score, which summarizes the proportions and maturation states of leukemic cells, is linked to overall survival and drug response. We present TreatAML, a three-part system that aims to predict induction response, recommend drugs, and formulate a hypothesis. (i) Gradient boosting predicts induction failure with AUROC $0.81$ on a locked later cohort, against $0.65$ for ELN 2022 risk alone. (ii) A per-drug ridge model ranks 116 drugs within each patient and produces a list of top 5 drugs the patient is most sensitive to. For 46\% of held-out patients, its top five include a truly sensitive drug, against 38\% for genotype-matched rules and 25\% by chance. The advantage replicates in an independent Finnish cohort (FIMM) measured with a different assay. (iii) A local language model drafts mechanistic hypotheses from the project's findings. Its drafts pass an automatic citation check, which tests traceability rather than truth, but its venetoclax hypothesis failed a direct test. Two clinical tests were negative: cytarabine sensitivity did not predict induction response, and a Beat AML survival association did not replicate in TCGA-LAML. TreatAML's output is a shortlist for screening, not a treatment decision. TreatAML is not a diagnostic tool; it is meant to help guide treatment selection, with clinical judgment making the final call.
 \end{abstract}
-\section{Introduction and motivation}
+\section{Introduction and background}\label{sec:prior}
 Acute myeloid leukemia (AML) is treated mostly by risk group. Fit patients receive intensive induction (``7+3'' cytarabine and an anthracycline), unfit patients receive venetoclax with a hypomethylating agent \citep{dinardo2020viale}, and targeted inhibitors are added when the tumor carries an actionable lesion such as FLT3-ITD or an IDH mutation \citep{dohner2017eln}. A genomic alteration is an actionable lesion when a targeted drug is an established or investigational option for it. Many patients have no actionable lesion, and response within a risk group varies widely.
 
-Functional precision medicine tests drugs directly on a patient's cells. Small prospective studies report clinical benefit when treatment follows such screens \citep{kornauth2022,malani2022}. The Beat AML programme screened about 120 drugs on primary AML samples alongside exome and RNA sequencing \citep{tyner2018,bottomly2022}. \citet{bottomly2022} found that drug response depends on the tumor's maturation state, captured by six cell-type scores derived from single-cell data \citep{vangalen2019}: venetoclax works on progenitor-like tumors and fails on monocytic ones, and MEK inhibitors show the reverse. They also found that mutation effects on drug response depend on cell type. They used these results descriptively and did not build a predictor.
-
-\citet{bottomly2022} linked PEAR1 expression and maturation-state scores to overall survival in AML. Because maturation state also shapes drug response, we asked whether these cell-type scores, used as model features, could predict not only survival but also ex vivo drug sensitivity, and so built a drug recommender. For each patient, the task is to rank the drugs on the panel from most to least likely to be effective, using only data available at diagnosis: mutations, fusions, clinical variables and bulk RNA-seq. A good ranking places drugs the patient's cells were truly sensitive to near the top. We test three hypotheses. (H1) A learned model beats clinician-style genotype-matched rules at the top of the ranking, on patients not used for any modelling choice. (H2) Maturation features add to genomics. (H3) The predicted sensitivity to cytarabine, the backbone of induction, relates to induction response and survival.
-
-\textbf{Contributions.} This report makes three. (i) We convert the descriptive maturation-state finding of \citet{bottomly2022} into a \emph{predictive} within-patient drug ranking, graded against an explicit genomic-rule baseline that stands in for current practice. (ii) We validate that ranking externally, in a cohort from a different country, laboratory and assay, which the original study did not attempt and which our own first draft listed as its main limitation. (iii) We build a companion model for the clinical question the recommender presupposes (who will fail standard induction) and show it beats ELN 2022 risk on a locked test wave. Section~\ref{sec:prior} states precisely which data, features and findings are inherited and which are ours.
-\section{Background and relationship to prior work}\label{sec:prior}
 \subsection{From single-cell states to six bulk scores}
-The six cell-type scores used throughout this report have a two-step lineage, and it is worth stating because it explains why there are exactly six of them. \citet{vangalen2019} sequenced individual cells from AML patients and found that malignant cells are not uniform: they occupy six states that mirror successive stages of normal myeloid development (HSC-like, progenitor-like, GMP-like, promonocyte-like, monocyte-like and cDC-like), and that different patients' tumors sit at different points along this hierarchy. That work supplied a marker gene set per state but no way to use them on the bulk RNA-seq that clinical sequencing actually produces. \citet{bottomly2022} supplied that step: for each of the six van Galen gene sets they summarized its expression in a bulk sample by the first principal component, giving six continuous scores per patient. Six states therefore become six PC scores, and a patient's profile across them is what this report calls the tumor's maturation state. We recompute these scores with the published gene sets and reproduce the published values exactly ($r=1.0$); they are an inherited feature definition, not a contribution of ours.
+\citet{vangalen2019} sequenced individual cells from AML patients and found that malignant cells are not uniform: they occupy six states that mirror successive stages of normal myeloid development, and different patients' tumors sit at different points along this hierarchy. That work supplied marker gene sets but no way to use them on the bulk RNA-seq that clinical sequencing produces. \citet{bottomly2022} supplied that step by summarizing each gene set in bulk samples, giving six continuous scores per patient. A patient's profile across these scores is what this report calls the tumor's maturation state. \citet{bottomly2022} linked PEAR1 expression and maturation-state scores to overall survival in AML. Their analysis showed a correlation with overall survival but not with drug response.
 
 \subsection{Functional precision medicine and drug-response prediction}
-Beat AML released drug response, exome and RNA-seq data for several hundred patients \citep{tyner2018} and extended them in a second release with clinical follow-up \citep{bottomly2022}. That study introduced the maturation-state view of drug response, the nine non-redundant co-expression modules computed with WGCNA \citep{langfelder2008wgcna}, and PEAR1 expression as a prognostic marker. The LSC17 stemness score is a 17-gene signature \citep{ng2016lsc17}. It was derived from gene expression in leukemia stem cell-enriched populations and summarizes how stem-like a tumor's expression profile is. It is computed as a weighted sum of the 17 genes from bulk RNA-seq, and higher scores predict poorer survival in AML independently of standard risk groups.
-
 Prospective studies have tested whether treating patients according to their ex vivo screens helps. In a trial of 143 patients with advanced aggressive hematologic cancers, 56 were treated according to single-cell functional screening, and the authors report clinical benefit in a subset \citep{kornauth2022}. A functional precision medicine tumor board for AML used ex vivo profiling to recommend drugs, and 37 relapsed or refractory patients were treated on those recommendations, with a reported objective response rate of 59\% \citep{malani2022}. 
 
 These studies show that the screen can guide treatment, but each one requires running the screen on the patient's own fresh cells, which takes days to weeks and is available at few centers. Our question is whether the screen's information can be recovered from molecular data alone, which would make it available to every patient. Most drug-response prediction work reports per-drug correlation across patients, whereas a clinician needs an ordering of drugs within one patient. We therefore grade within-patient rankings against drug-standardized AUC and compare them with an explicit genomic-rule baseline. The baseline prioritizes drugs whose curated targets match one of a patient's actionable lesions, then ranks the rest by average sensitivity across the training cohort. This is roughly what a clinician would do with genetic results.
 
-\subsection{What is inherited and what is new here}
-This project is built on \citet{bottomly2022}, and the two should not be confused. That study is descriptive: it characterizes how drug response varies with maturation state and reports prognostic associations, but it builds no predictor and makes no held-out or external prediction claim. Everything in this report that concerns prediction, namely the task definition, the target, the baselines, the models, the evaluation protocol and every number in Section~\ref{sec:results}, is ours. Table~\ref{tab:attrib} is the itemized split.
+Different maturation states respond to different drugs: venetoclax works on progenitor-like tumors and fails on monocytic ones, and MEK inhibitors show the reverse \citep{bottomly2022}. The same may hold for standard chemotherapy, so a mostly monocytic tumor could respond differently to it, which the cytarabine analysis tests. Because maturation state shapes drug response, and \citet{bottomly2022} built no predictor from it, we asked whether these cell-type scores, used as model features, could predict not only survival but also ex vivo drug sensitivity, and so built a drug recommender. For each patient, the task is to rank the drugs on the panel from most to least likely to be effective, using only data available at diagnosis: mutations, fusions, clinical variables and bulk RNA-seq. A good ranking places drugs the patient's cells were truly sensitive to near the top. We test three hypotheses. (H1) A learned model beats clinician-style genotype-matched rules at the top of the ranking, on patients not used for any modelling choice. (H2) Maturation features add to genomics. (H3) The predicted sensitivity to cytarabine, the backbone of induction, relates to induction response and survival.
 
-\begin{table}[!ht]
-\small
-\centering
-\caption{What this report inherits from prior work and what it adds. ``Prior work'' is \citet{bottomly2022} unless another source is named. The lower half is empty on the left because that study builds no predictor.}
-\label{tab:attrib}
-\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.1}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.16\textwidth}YY@{}}
-\toprule
- & \textbf{From prior work} & \textbf{Ours}\\
-\midrule
-Data and split & Beat AML waves 1--4 screen, exome and RNA-seq \citep{tyner2018,bottomly2022}; FIMM \citep{malani2022}; TCGA-LAML \citep{tcga2013laml}; the Waves1+2 vs Waves3+4 split & Cohort construction per analysis (429 patients with both assays, 116-drug panel, 314-patient induction cohort, 109-patient FIMM overlap); treating Waves3+4 as a locked test set scored once\\
-Cell-type scores & Six states from single-cell data \citep{vangalen2019}; PC1 summarization of each gene set in bulk & Recomputation and verification against the published values ($r=1.0$); use as model features\\
-Other features & Nine WGCNA module eigengenes \citep{langfelder2008wgcna}; PEAR1 as a prognostic marker; LSC17 \citep{ng2016lsc17} & Assembly into one 44-feature matrix with mutations, fusions and clinical variables, plus missing-DNA handling\\
-Drug--gene targets & Curated drug--target table & Its use to construct the B1 genomic-rule baseline\\
-Biological findings & Maturation state shapes drug response; mutation effects depend on cell type; PEAR1 associates with survival & Predictive tests of each: ablations that price the cell-type scores, an explicit FLT3-ITD $\times$ monocytic interaction test, a PEAR1 test replicated in TCGA and FIMM\\
-\midrule
-Task, target, baselines & -- & Within-patient ranking of the panel; drug-standardized AUC ($\z$) with a $\z<-0.84$ cutoff; Random, B0, B1 and shuffled-label baselines\\
-Models & -- & M1 per-drug ridge, M2 pooled gradient boosting, the anchor-drug partial screen, the induction-failure classifier\\
-Evaluation and validation & -- & Precision@5, NDCG@10 and within-patient Spearman with patient- and paired-bootstrap intervals; Beat AML holdout, FIMM external ranking, TCGA external survival, induction-response test\\
-Interpretation & -- & Pre-stated replication of PEAR1 drug associations in FIMM; mechanism drafting with a local language model, an automatic citation and number check, and a direct test of the drafted venetoclax mechanism\\
-\bottomrule
-\end{tabularx}
-\end{table}
 \section{Data and cohorts}
 \subsection{Beat AML}
-We use the Beat AML waves 1--4 release \citep{bottomly2022}. The modelling cohort is the 429 patients with both RNA-seq and a drug screen, one specimen of each per patient. Following the paper, Waves1+2 (266 patients) are the training cohort and Waves3+4 (163 patients, accrued later) are the test cohort. We keep the 116 drugs tested on at least 60 Waves1+2 patients; this choice uses only how many patients were tested, not their results. The patient-by-drug matrix is 28\% missing (35{,}932 tested pairs; median 92 drugs per patient), and each patient is graded only on drugs tested on their cells. Figure~\ref{fig:design} shows how the cohorts are used.
+We use the Beat AML waves 1--4 release \citep{bottomly2022}, one of the most comprehensive AML datasets because it pairs ex vivo drug sensitivity, reported as AUC, with exome and RNA-seq. The modelling cohort is the 429 patients with both RNA-seq and a drug screen. We train on Waves1+2 (266 patients) and test on Waves3+4 (163, accrued later), following the original study. We keep the 116 drugs tested on at least 60 Waves1+2 patients, a choice based only on how many patients were tested. Each patient is graded only on drugs tested on their own cells, since 28\% of the patient-by-drug matrix is missing. Figure~\ref{fig:design} shows how the cohorts are used.
 
-Before modelling, we explored both waves independently (Appendix~\ref{app:explore}). The exploration supports the design in three ways. Drugs share a general sensitivity factor (median pairwise Spearman correlation 0.29), which is why we standardize the target. Missing drug measurements are not random, which is why models are fit per drug. The six cell-type score distributions overlap closely across waves, so the projection learned on Waves1+2 transfers to Waves3+4. 
+Exploration of both waves (Appendix~\ref{app:explore}) supports three design choices. Drugs share a general sensitivity factor (median pairwise Spearman correlation 0.29), so we standardize the target. Missing measurements are not random, so models are fit per drug. Cell-type score distributions overlap closely across waves, so the Waves1+2 projection transfers to Waves3+4.
 
-However, the test wave has more initial-diagnosis samples, fewer residual-disease samples and shorter follow-up, and ELN2017 is missing for about one patient in four. The stage difference means Waves3+4 drug responses come from a different cell mix, so part of the holdout result may reflect that mix rather than the molecular model. Shorter follow-up leaves fewer late events, so the holdout survival result cannot speak to outcomes beyond about 3 years. The ELN-adjusted results apply only to patients with a risk call, and Waves3+4 has more adverse-risk patients (32\% vs 27\%), where adjustment matters most.
+
+Waves3+4 differs in ways that limit interpretation. It has more diagnosis samples, fewer residual-disease samples and shorter follow-up, so its drug responses may reflect a different cell mix, and its survival result cannot speak to outcomes beyond about 3 years. ELN2017 is missing for about one patient in four, and the ELN-adjusted results apply only to patients with a risk call. Waves3+4 also has more adverse-risk patients (32\% vs 27\%), where that adjustment matters most.
 
 \input{figures/design}
 
 \subsection{FIMM}
-FIMM is the Helsinki functional precision medicine cohort \citep{malani2022}, with an ex vivo screen of 515 drugs, RNA-seq, mutation calls and clinical data. We keep one sample per patient with both a screen and RNA-seq, giving 109 patients and 69 of our 116 modelled drugs. It is an external cohort in every sense that matters here: different country, laboratory, assay and sampling, with 39\% of samples taken at relapse. FIMM reports sensitivity as sDSS rather than AUC, so we regress out the culture medium per drug and convert each drug to rank-normal scores, which makes $\z<-0.84$ again mark each drug's most sensitive fifth of patients.
+FIMM is the Helsinki functional precision medicine cohort \citep{malani2022}. It serves as the external test for the drug ranking. It has an ex vivo screen of 515 drugs with RNA-seq, mutations and clinical data, but differs from Beat AML in country, laboratory, assay and sampling (39\% of samples are from relapse). We keep one sample per patient with both a screen and RNA-seq, giving 109 patients and 69 of our 116 drugs. FIMM reports sDSS rather than AUC, so we regress out culture medium per drug and rank-normalize, which keeps $\z<-0.84$ as each drug's most sensitive fifth.
 
 \subsection{TCGA-LAML}
-We used TCGA-LAML \citep{tcga2013laml} as an external validation cohort, obtained from cBioPortal \citep{cerami2012cbioportal}. It provides PanCanAtlas RNA-seq, exome mutation calls and overall survival, with age and karyotype from the original 2013 study. The frozen M1 model, fitted on Waves1+2, was applied to TCGA without refitting. Because the expression platform differs, we z-scored TCGA genes within TCGA, projected them onto the PC1 loadings learned in Beat AML, and rescaled each expression feature to the Beat AML training distribution. 
+TCGA-LAML \citep{tcga2013laml}, obtained from cBioPortal \citep{cerami2012cbioportal}, is a large AML cohort with RNA-seq, exome mutations and overall survival, but no drug screen. It therefore tests only whether the frozen M1 score, applied without refitting, relates to survival. Because the expression platform differs, we z-scored TCGA genes within TCGA, projected them onto the Beat AML PC1 loadings, and rescaled each feature to the Beat AML training distribution.
 
-TCGA does not record some Beat AML inputs, so we estimated them, because the frozen model needs every input to score TCGA patients as it does Beat AML patients. FLT3-ITD, an internal duplication in the FLT3 kinase gene that switches the receptor on, was called from in-frame insertions at codons 560--620. Fusions, which join parts of two genes, were inferred from the karyotype, a microscopic map of chromosome changes. Because TCGA lacks the FLT3-ITD allelic ratio, ELN2017 was reconstructed from karyotype and mutations, which may misclassify some FLT3-ITD patients. Acute promyelocytic leukemia (APL) is treated differently and has a much better outcome, so it is excluded from the primary analysis. The pre-specified test is the hazard ratio of the predicted score adjusted for approximate ELN and age.
+
+TCGA does not record some Beat AML inputs, which the frozen model needs to score patients. We estimated them: FLT3-ITD from in-frame insertions at codons 560--620, fusions from karyotype, and ELN2017 from karyotype and mutations. The ELN2017 estimate may misclassify some FLT3-ITD patients, since TCGA lacks the allelic ratio. Acute promyelocytic leukemia (APL) has a much better outcome and is excluded. The pre-specified test is the hazard ratio of the predicted score, adjusted for approximate ELN and age.
 \section{Methods}
 \subsection{Drug-standardized AUC target}
 Raw AUC mixes drug potency (some drugs kill nearly every sample at the tested doses), the patient's general sensitivity, and patient-specific response. Ranking by raw AUC mostly reproduces potency, which is the same for every patient. Drugs also share a general sensitivity factor: the median pairwise correlation of their AUCs is 0.29 (Appendix Figure~\ref{fig:drugcorr}). A model can therefore look good by learning general sensitivity rather than drug-specific response, which the standardized target and the baseline comparison are designed to guard against. The target is therefore the drug-standardized AUC,
@@ -103,7 +72,7 @@ Raw AUC mixes drug potency (some drugs kill nearly every sample at the tested do
 \end{equation}
 We write this drug-standardized AUC as $\z$ throughout, with $\mu_d,\sigma_d$ estimated on training patients only. $\z<0$ means the patient's cells are more sensitive to drug $d$ than a typical AML sample. The cutoff was chosen at the 20th percentile of a standard normal distribution, so a patient is considered truly sensitive to a drug when $\z<-0.84$; the observed share is 17.8\% in Waves1+2. This cutoff is our choice, so Spearman correlation and NDCG@10, which do not depend on it, are reported alongside.
 \subsection{Features}
-All features are interpretable and come from \citet{bottomly2022}: six van Galen cell-type scores \citep{vangalen2019} (HSC-, progenitor-, GMP-, promonocyte-, monocyte- and cDC-like), nine WGCNA module eigengenes, PEAR1 expression and the LSC17 score; 20 mutations and 4 fusions, each kept if at least 10 training patients carry it; and age, de novo status and specimen tissue (44 features). Cell-type scores and module eigengenes are first principal components of fixed gene sets, fitted on the 372 Waves1+2 RNA-seq specimens.
+All features are interpretable and come from \citet{bottomly2022}: six van Galen cell-type scores \citep{vangalen2019} (HSC-, progenitor-, GMP-, promonocyte-, monocyte- and cDC-like), nine WGCNA module eigengenes, PEAR1 expression and the LSC17 score; 20 mutations and 4 fusions, each kept if at least 10 training patients carry it; and age, de novo status and specimen tissue (44 features). The LSC17 stemness score is a 17-gene signature \citep{ng2016lsc17} derived from gene expression in leukemia stem cell-enriched populations; it is a weighted sum of the 17 genes from bulk RNA-seq, and higher scores predict poorer survival in AML independently of standard risk groups. Cell-type scores and module eigengenes are first principal components of fixed gene sets, fitted on the 372 Waves1+2 RNA-seq specimens.
 
 The feature sets were compared by cross-validation within Waves1+2. The PCA was fitted on all Waves1+2 specimens, including those held out within cross-validation folds; this uses no drug or outcome labels and does not affect the Waves3+4 holdout. They reproduce the published scores exactly ($r=1.0$), and contain no Waves3+4 patient. Patients without DNA sequencing (17 training, 2 test) receive zeros for mutations plus a missing-DNA indicator.
 \subsection{Baselines}
@@ -147,16 +116,33 @@ where resistance is AUC in Beat AML and minus sDSS in FIMM, so that higher means
 Before FIMM was analysed we fixed three predictions from the Beat AML results: PEAR1-high tumors are more resistant to venetoclax and more sensitive to trametinib and panobinostat. These were written down in the analysis script but not formally registered. As a broader check we compare effects across all drugs tested in both cohorts (matched by name), by the Spearman correlation of the two effect sizes and by a sign test on the drugs with Benjamini--Hochberg $q<0.10$ in Beat AML.
 
 \subsection{Mechanism drafting with a local language model}\label{sec:llmmethod}
-Every result in this report is an association; none says why. We tested whether a language model could turn the project's results into candidate mechanisms worth testing, under rules that make its output checkable. We used Gemma 4 (12 billion parameters), run locally through Ollama so that no data left the analysis machine. Figure~\ref{fig:llm} shows the pipeline.
+Every result in this report is an association but none say why. We tested whether a local language model (Gemma 4, 12 billion parameters, run through Ollama so no data left the machine) could turn the results into candidate mechanisms worth testing (Figure~\ref{fig:llm}).
 
-The input is an evidence list of 79 numbered items. Items E1--E30 are generated automatically from the PEAR1 replication outputs: cohort sizes, the three pre-stated drugs, the agreement statistics, a multiple-testing note and the 20 drugs with $q<0.10$ in Beat AML. Items E31--E76 are the team's results, transcribed by hand from an earlier draft of this report and the team's interim analyses, with every number taken from the draft checked against it. Items E77--E79 state known limitations. The system prompt requires the model to use only the numbered evidence and cite item ids; to keep general biology to a separate, labelled hypothesis section; to avoid causal wording and treatment advice; and to grade each finding's strength by a fixed rubric. Four rules were added after earlier runs, each to stop an observed failure: overstating strength, explaining a drug result by stemness although stemness is adjusted for, explaining the trametinib result by RAS mutations although it survives that adjustment, and leaving a drug without a hypothesis. The model returns one JSON object: a plain-language summary, five to eight findings with a strength label and evidence ids, and exactly one hypothesis per pre-stated drug. Decoding uses temperature $0.2$, a 16{,}384-token context and at most 3{,}000 output tokens, with one retry if the reply is not valid JSON.
+The model receives a numbered list of facts drawn from the PEAR1 replication, the team's results and the known limitations. It must cite only these facts by number, keep general biology in a labelled section, avoid causal wording and treatment advice, and grade each finding's strength with a fixed rubric. Four rules were added after observed failures, mainly overstated strength and misattributed drug explanations. It returns one JSON object with a summary, findings and a hypothesis for each pre-stated drug.
 
-A deterministic script then checks the output. It flags evidence ids that do not exist, findings that cite nothing, pre-stated drugs with no hypothesis, and every number in a sentence that does not appear in the evidence items that sentence cites; standard thresholds such as $0.05$ are exempt. It also caps strength: a finding keeps the label ``strong'' only when one of its cited items is marked as replicated or held-out confirmed, and is otherwise downgraded to ``moderate''. The check tests traceability, not truth: a sentence can quote traceable numbers and still draw a wrong conclusion. We therefore tested the model's main hypothesis directly against the data (Section~\ref{sec:llmres}).
+A deterministic script then checks that evidence ids exist, every finding cites evidence, every pre-stated drug has a hypothesis, and every number traces to the items its sentence cites. It caps a finding at ``moderate'' unless a cited item is replicated or held-out confirmed. This checks traceability, not truth, so the main hypothesis was tested directly against the data (Section~\ref{sec:llmres}).
 
-\subsection{Software verification}
-Fifteen automated tests pass. They check that the computed cell-type scores reproduce the published values; that no Waves3+4 patient enters any fit during cross-validation; that training-patient features do not change when test expression is scrambled; that the $\z$-scaler and both learned models give identical held-out predictions when held-out AUCs are altered; and that the shuffled-label model is at chance. The full experiment regenerates from the raw data with \texttt{python -m src.run\_models [-{}-holdout]}, \texttt{python -m src.clinical} and \texttt{python -m src.tcga}.
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[node distance=0.42cm,
+  box/.style={draw=primaryblue, rounded corners=3pt, fill=lightblue, align=center, font=\small, minimum height=1.65cm, text width=3.35cm, inner sep=3pt},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, primaryblue}]
+\node[box] (ev) {\textbf{Evidence}\\79 numbered facts\\(E1--E79)};
+\node[box, right=of ev] (llm) {\textbf{Gemma 4, local}\\fixed rules,\\one JSON reply};
+\node[box, right=of llm] (out) {\textbf{Draft}\\summary, findings,\\one hypothesis per drug};
+\node[box, right=of out, fill=white] (chk) {\textbf{Automatic check}\\evidence ids, numbers,\\strength cap};
+\node[box, below=0.55cm of chk, fill=white, draw=cautionorange] (test) {\textbf{Test against data}\\the drafted mechanisms};
+\draw[arr] (ev) -- (llm);
+\draw[arr] (llm) -- (out);
+\draw[arr] (out) -- (chk);
+\draw[arr] (chk) -- (test);
+\end{tikzpicture}
+\caption{Mechanism drafting. The model sees only the numbered evidence and must cite it; a script checks the citations and numbers and caps overstated strength; the drafted mechanisms are then tested against the data, which the check cannot do.}
+\label{fig:llm}
+\end{figure}
+
 \section{Results}\label{sec:results}
-The results follow the clinical order of the two questions: first who needs an alternative to standard induction, then which drug to give instead, then whether that ranking holds up outside Beat AML, and last why it works. Code for the sections added beyond the recommender is in \texttt{analysis/induction.py}, \texttt{analysis/fimm.py}, \texttt{analysis/partial\_screen.py}, \texttt{analysis/cluster\_validation.py} and \texttt{analysis/simple\_checks.py}; the PEAR1 replication and the language-model analysis are in \nolinkurl{src/validation/fimm_pear1.py}, \nolinkurl{src/validation/pear1_monocytic.py} and \nolinkurl{src/llm/interpret.py}.
+The results follow the clinical order of the two questions: first who needs an alternative to standard induction, then which drug to give instead, then whether that ranking holds up outside Beat AML, and last why it works. 
 
 \subsection{Who needs an alternative to induction?}
 On the locked Waves3+4 test set (106 patients, 33 refractory), gradient boosting on routine diagnosis data reached AUROC $0.81$ (95\% CI $[0.72, 0.88]$) against $0.65$ $[0.55, 0.74]$ for ELN 2022 risk alone (Table~\ref{tab:induction}). Age, favorable ELN risk, LDH, albumin and NPM1 contributed most. At the pre-fixed threshold the model flags 85\% of the patients who turned out to be refractory, while ELN risk at the same false-positive rate flags 58\%, a paired difference of $+0.27$ $[0.12, 0.42]$. Ten refractory patients are caught by the model and missed by ELN, and one the other way round (McNemar exact $p=0.012$, i.e.\ a 10-to-1 split this lopsided would arise by chance about once in eighty times if the two models were equally good). Among patients the model does not flag, 90\% did respond, against 76\% for ELN.
@@ -202,11 +188,11 @@ Each ablation changes one ingredient of M1, so that its contribution can be isol
 \end{itemize}
 
 \subsection{Recommendation performance}
-Table~\ref{tab:main} and Figure~\ref{fig:main} give the results. In cross-validation, M1 with all features is the best model. 33\% of its top five recommendations are truly sensitive, against 25\% for B1 and 18\% by chance, a paired gain over B1 of $+0.076$ $[0.050, 0.104]$. On the holdout, scored once, the gain replicates almost exactly ($+0.074$ $[0.034, 0.117]$). M1 also ranks the whole list far better than B1 (Spearman $0.27$ vs $0.07$ on the holdout). B1 by design reorders only a handful of drugs.
+Table~\ref{tab:main} gives the results. In cross-validation, M1 with all features is the best model: 33\% of its top five recommendations are truly sensitive, against 25\% for B1 and 18\% by chance, a paired gain over B1 of $+0.076$ $[0.050, 0.104]$. On the holdout, scored once, the gain replicates almost exactly ($+0.074$ $[0.034, 0.117]$), and M1 ranks the whole list far better than B1 (Spearman $0.27$ vs $0.07$). B1 by design reorders only a handful of drugs. Table~\ref{tab:subgroups} splits patients by actionable lesion. For the 94 training and 50 holdout patients with no lesion that B1 has a rule for, B1 falls back to the population list and does no better than chance, whereas M1 doubles precision@5 in CV ($0.245$ vs $0.123$) and improves it on the holdout ($0.416$ vs $0.300$). For FLT3-ITD patients, where the rules work well, M1 matches or slightly exceeds them, and this group also includes the few patients without DNA sequencing.
 \begin{table}[ht]
 \small
 \centering
-\caption{Per-patient ranking metrics, mean over patients (95\% patient-bootstrap CI for precision@5). CV: 5-fold within Waves1+2, 262 patients with at least 10 tested drugs. Holdout: fit on Waves1+2, scored once on Waves3+4, 151 patients. $\Delta$: paired difference in precision@5 against B1. Chance (prevalence) is 0.180 in CV and 0.253 on the holdout.}
+\caption{Per-patient ranking metrics, mean over patients. CV: 5-fold within Waves1+2, 262 patients with at least 10 tested drugs. Holdout: fit on Waves1+2, scored once on Waves3+4, 151 patients. $\Delta$: paired difference in precision@5 against B1. Chance (prevalence) is 0.180 in CV and 0.253 on the holdout. Holdout values are higher for every model because Waves3+4 samples are more drug-sensitive overall; compare models within a cohort.}
 \label{tab:main}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcccccc@{}}
@@ -232,103 +218,6 @@ M1, shuffled labels & 0.195 & 0.230 & $-0.056$ & 0.257 & 0.235 & $-0.125$\\
 \end{tabular}
 \end{table}
 
-\begin{figure}[ht]
-\centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[x=1cm,y=1cm]
-  % horizontal grid and y axis
-  \draw[gray!20] (0,1.00) -- (14.70,1.00);
-  \node[left,font=\small] at (0,1.00) {0.10};
-  \draw[gray!20] (0,2.00) -- (14.70,2.00);
-  \node[left,font=\small] at (0,2.00) {0.20};
-  \draw[gray!20] (0,3.00) -- (14.70,3.00);
-  \node[left,font=\small] at (0,3.00) {0.30};
-  \draw[gray!20] (0,4.00) -- (14.70,4.00);
-  \node[left,font=\small] at (0,4.00) {0.40};
-  \draw[gray!20] (0,5.00) -- (14.70,5.00);
-  \node[left,font=\small] at (0,5.00) {0.50};
-  \draw[gray!55] (0,0) -- (0,5.60);
-  \draw[gray!55] (0,0) -- (14.70,0);
-  \node[rotate=90,font=\small] at (-1.15,2.8) {Precision@5};
-  % bars, 95\% patient-bootstrap half-widths
-  \fill[primaryblue!75] (0.400,0) rectangle (1.020,1.790);
-  \draw[gray!70,line width=0.5pt] (0.710,1.510) -- (0.710,2.070);
-  \draw[gray!70,line width=0.5pt] (0.630,1.510) -- (0.790,1.510);
-  \draw[gray!70,line width=0.5pt] (0.630,2.070) -- (0.790,2.070);
-  \fill[cautionorange!80] (1.080,0) rectangle (1.700,2.340);
-  \draw[gray!70,line width=0.5pt] (1.390,1.920) -- (1.390,2.760);
-  \draw[gray!70,line width=0.5pt] (1.310,1.920) -- (1.470,1.920);
-  \draw[gray!70,line width=0.5pt] (1.310,2.760) -- (1.470,2.760);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (1.050,-0.1) {Random};
-  \fill[primaryblue!75] (2.500,0) rectangle (3.120,1.880);
-  \draw[gray!70,line width=0.5pt] (2.810,1.620) -- (2.810,2.140);
-  \draw[gray!70,line width=0.5pt] (2.730,1.620) -- (2.890,1.620);
-  \draw[gray!70,line width=0.5pt] (2.730,2.140) -- (2.890,2.140);
-  \fill[cautionorange!80] (3.180,0) rectangle (3.800,3.180);
-  \draw[gray!70,line width=0.5pt] (3.490,2.780) -- (3.490,3.580);
-  \draw[gray!70,line width=0.5pt] (3.410,2.780) -- (3.570,2.780);
-  \draw[gray!70,line width=0.5pt] (3.410,3.580) -- (3.570,3.580);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (3.150,-0.1) {B0\\population};
-  \fill[primaryblue!75] (4.600,0) rectangle (5.220,2.520);
-  \draw[gray!70,line width=0.5pt] (4.910,2.160) -- (4.910,2.880);
-  \draw[gray!70,line width=0.5pt] (4.830,2.160) -- (4.990,2.160);
-  \draw[gray!70,line width=0.5pt] (4.830,2.880) -- (4.990,2.880);
-  \fill[cautionorange!80] (5.280,0) rectangle (5.900,3.810);
-  \draw[gray!70,line width=0.5pt] (5.590,3.330) -- (5.590,4.290);
-  \draw[gray!70,line width=0.5pt] (5.510,3.330) -- (5.670,3.330);
-  \draw[gray!70,line width=0.5pt] (5.510,4.290) -- (5.670,4.290);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (5.250,-0.1) {B1\\rules};
-  \fill[primaryblue!75] (6.700,0) rectangle (7.320,2.890);
-  \draw[gray!70,line width=0.5pt] (7.010,2.510) -- (7.010,3.270);
-  \draw[gray!70,line width=0.5pt] (6.930,2.510) -- (7.090,2.510);
-  \draw[gray!70,line width=0.5pt] (6.930,3.270) -- (7.090,3.270);
-  \fill[cautionorange!80] (7.380,0) rectangle (8.000,4.090);
-  \draw[gray!70,line width=0.5pt] (7.690,3.580) -- (7.690,4.600);
-  \draw[gray!70,line width=0.5pt] (7.610,3.580) -- (7.770,3.580);
-  \draw[gray!70,line width=0.5pt] (7.610,4.600) -- (7.770,4.600);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (7.350,-0.1) {M1\\mutations};
-  \fill[primaryblue!75] (8.800,0) rectangle (9.420,3.200);
-  \draw[gray!70,line width=0.5pt] (9.110,2.800) -- (9.110,3.600);
-  \draw[gray!70,line width=0.5pt] (9.030,2.800) -- (9.190,2.800);
-  \draw[gray!70,line width=0.5pt] (9.030,3.600) -- (9.190,3.600);
-  \fill[cautionorange!80] (9.480,0) rectangle (10.100,4.640);
-  \draw[gray!70,line width=0.5pt] (9.790,4.150) -- (9.790,5.130);
-  \draw[gray!70,line width=0.5pt] (9.710,4.150) -- (9.870,4.150);
-  \draw[gray!70,line width=0.5pt] (9.710,5.130) -- (9.870,5.130);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (9.450,-0.1) {M1\\+cell types};
-  \fill[primaryblue!75] (10.900,0) rectangle (11.520,3.280);
-  \draw[gray!70,line width=0.5pt] (11.210,2.900) -- (11.210,3.660);
-  \draw[gray!70,line width=0.5pt] (11.130,2.900) -- (11.290,2.900);
-  \draw[gray!70,line width=0.5pt] (11.130,3.660) -- (11.290,3.660);
-  \fill[cautionorange!80] (11.580,0) rectangle (12.200,4.560);
-  \draw[gray!70,line width=0.5pt] (11.890,4.060) -- (11.890,5.060);
-  \draw[gray!70,line width=0.5pt] (11.810,4.060) -- (11.970,4.060);
-  \draw[gray!70,line width=0.5pt] (11.810,5.060) -- (11.970,5.060);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (11.550,-0.1) {M1\\all};
-  \fill[primaryblue!75] (13.000,0) rectangle (13.620,2.990);
-  \draw[gray!70,line width=0.5pt] (13.310,2.620) -- (13.310,3.360);
-  \draw[gray!70,line width=0.5pt] (13.230,2.620) -- (13.390,2.620);
-  \draw[gray!70,line width=0.5pt] (13.230,3.360) -- (13.390,3.360);
-  \fill[cautionorange!80] (13.680,0) rectangle (14.300,4.300);
-  \draw[gray!70,line width=0.5pt] (13.990,3.790) -- (13.990,4.810);
-  \draw[gray!70,line width=0.5pt] (13.910,3.790) -- (14.070,3.790);
-  \draw[gray!70,line width=0.5pt] (13.910,4.810) -- (14.070,4.810);
-  \node[below,font=\scriptsize,align=center,text width=1.7cm] at (13.650,-0.1) {M2\\all};
-  % chance level in each cohort
-  \draw[primaryblue,dashed,thick] (0.3,1.80) -- (14.40,1.80);
-  \draw[cautionorange,dashed,thick] (0.3,2.53) -- (14.40,2.53);
-  % legend
-  \fill[primaryblue!75] (0.45,5.45) rectangle (0.75,5.73);
-  \node[right,font=\scriptsize] at (0.8,5.52) {Cross-validation (Waves1+2)};
-  \fill[cautionorange!80] (0.45,5.05) rectangle (0.75,5.33);
-  \node[right,font=\scriptsize] at (0.8,5.12) {Holdout (Waves3+4)};
-\end{tikzpicture}
-}
-\caption{Precision@5 with 95\% patient-bootstrap intervals (approximately symmetric half-widths shown). Dashed lines: chance (mean prevalence of truly sensitive drugs) in each cohort. Holdout values are higher for every model because Waves3+4 samples are more drug-sensitive overall (Section~\ref{sec:analysis}); compare models within a cohort.}
-\label{fig:main}
-\end{figure}
-\subsection{Who benefits}
-Table~\ref{tab:subgroups} splits patients by actionable lesion. For the 94 training and 50 holdout patients with no lesion that B1 has a rule for, B1 falls back to the population list and does no better than chance. M1 doubles precision@5 in CV ($0.245$ vs $0.123$, chance $0.153$) and improves it on the holdout ($0.416$ vs $0.300$, chance $0.260$). For FLT3-ITD patients, where the rules work well, M1 matches or slightly exceeds them. This group also contains the few patients without DNA sequencing.
 \begin{table}[ht]
 \small
 \centering
@@ -392,7 +281,27 @@ M1 ridge, mutations + clinical & 0.279 & 0.116 & $+0.033$ [$-0.004$, $0.072$]\\
 \end{tabular}
 \end{table}
 \subsection{Adding a small screen}
-A full screen of about 120 drugs is slow and expensive, but a lab could test a few drugs quickly. We pick anchor drugs on Waves1+2 only: among drugs tested on at least 90\% of patients, those that best span the panel (pivoted QR decomposition). For every other drug, a ridge model uses the 44 features plus the patient's observed $\z$ on the anchors. On the Waves3+4 holdout, scored on the same 96 non-anchor drugs throughout, precision@5 rises from $0.46$ with the molecular profile alone to $0.50$ with 3 anchors, $0.55$ with 10 ($+0.097$, 95\% CI $[0.061, 0.131]$) and $0.58$ with 20. Ten anchors without the molecular profile reach only $0.50$. The two sources are complementary: a short screen of about ten drugs added to routine sequencing closes much of the gap to the full panel.
+A full screen of about 120 drugs is slow and expensive, but a lab could test a few drugs quickly. We pick anchor drugs on Waves1+2 only, then predict every other drug from the molecular profile plus the patient's measured sensitivity to the anchors. Table~\ref{tab:anchor} reports precision@5 on the Waves3+4 holdout, scored on the same 96 non-anchor drugs throughout.
+
+\begin{table}[ht]
+\small
+\centering
+\caption{Precision@5 on the Waves3+4 holdout as anchor drugs are added. Anchors are chosen on Waves1+2 only. The last row uses anchors without the molecular profile.}
+\label{tab:anchor}
+\begin{tabular}{@{}lc@{}}
+\toprule
+Setup & Precision@5\\
+\midrule
+Molecular profile only & 0.46\\
+Profile + 3 anchors & 0.50\\
+Profile + 10 anchors & 0.55 ($+0.097$, 95\% CI $[0.061, 0.131]$)\\
+Profile + 20 anchors & 0.58\\
+10 anchors, no profile & 0.50\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two sources are complementary. A short screen of about ten drugs added to routine sequencing closes much of the gap to the full panel.
 
 \subsection{Why maturation features help}
 \textbf{Maturation defines drug response, not prognosis.} $k$-means with $k=3$ on the six cell-type scores splits patients into monocytic (115), primitive (HSC- and progenitor-like, 141) and intermediate GMP-like (174) groups. The groups differ in AUC on 59 of 144 drugs (Kruskal--Wallis, Benjamini--Hochberg $q<0.05$), but they add nothing to survival beyond ELN2017 and age (Cox likelihood ratio, $p=0.15$). Maturation state therefore tells us which drugs work, not how long a patient lives. This fits both the ablations, where the cell-type scores give the largest gain, and the negative clinical results in Section~\ref{sec:survival}.
@@ -401,12 +310,12 @@ Any particular clustering is a choice, so we checked that this conclusion is not
 
 \textbf{Mutation effects depend on maturation.} \citet{bottomly2022} reported that mutation effects on drug response depend on cell type. The clearest case is FLT3-ITD. Among the 100 FLT3-ITD patients tested with sorafenib, those with an above-median monocyte-like score are much less sensitive (mean $\z$ $-0.38$ vs $-1.30$, Welch $t$-test $p<0.001$). The same holds for sunitinib ($p<0.001$), quizartinib ($p=0.005$), midostaurin ($p=0.009$) and cabozantinib ($p=0.008$). A rule gives FLT3 inhibitors to every FLT3-ITD patient. A model that also sees maturation can rank them lower for monocytic tumors, which is consistent with M1 beating the rules even within the FLT3-ITD group (Table~\ref{tab:subgroups}). FIMM has only 17 FLT3-ITD patients, too few to repeat this test.
 
-\textbf{PEAR1.} PEAR1, one of the expression features, predicts survival in patients under 45 beyond stemness and beyond its own co-expression module. We fitted a Cox model adjusted for age, cytogenetic risk, the HSC-like score and module M3 without PEAR1, pooling Beat AML de novo patients and TCGA-LAML \citep{tcga2013laml} and stratifying by cohort. The hazard ratio is $2.67$ per SD (95\% CI $[1.50, 4.74]$, $p=0.001$, 39 deaths; TCGA alone $3.54$ $[1.32, 9.51]$), with no effect across all ages ($1.01$). PEAR1-high tumors are also more resistant to venetoclax after adjustment for stemness and age, in Beat AML ($+0.37$ SD per SD) and again in FIMM ($+0.42$, $p=0.002$; Section~\ref{sec:pear1res}).
+\textbf{PEAR1.} PEAR1, one of the expression features, predicts survival in patients under 45 beyond stemness and beyond its own co-expression module. We fitted a Cox model adjusted for age, cytogenetic risk, the HSC-like score and module M3 without PEAR1, pooling Beat AML de novo patients and TCGA-LAML \citep{tcga2013laml} and stratifying by cohort. The hazard ratio is $2.67$ per SD (95\% CI $[1.50, 4.74]$, $p=0.001$, 39 deaths; TCGA alone $3.54$ $[1.32, 9.51]$), with no effect across all ages ($1.01$). PEAR1-high tumors are also more resistant to venetoclax, a result that replicates in FIMM (Section~\ref{sec:pear1res}).
 
 \subsection{PEAR1 and drug response: a pre-stated replication in FIMM}\label{sec:pear1res}
-Table~\ref{tab:pear1} gives the outcome of the three predictions fixed before FIMM was analysed. Venetoclax replicated: the FIMM effect ($+0.42$ SD per SD, $p=0.002$, 85 patients) is as large as in Beat AML ($+0.37$). In plainer terms, taking the lowest and highest thirds of patients by PEAR1, 38\% of the lowest third had cells more venetoclax-resistant than the cohort's median patient, against 63\% of the highest third in Beat AML and 62\% in FIMM. Trametinib went in the predicted direction but was borderline ($-0.23$, two-sided $p=0.063$; one-sided in the predicted direction $p=0.032$). Panobinostat did not replicate: its FIMM effect has the opposite sign ($+0.09$, $p=0.42$).
+Table~\ref{tab:pear1} gives the outcome of the three predictions fixed before FIMM was analysed. Venetoclax replicated: the FIMM effect is as large as in Beat AML. In plainer terms, taking the lowest and highest thirds of patients by PEAR1, 38\% of the lowest third had cells more venetoclax-resistant than the cohort's median patient, against 63\% of the highest third in Beat AML and 62\% in FIMM. Trametinib went in the predicted direction but was borderline. Panobinostat did not replicate: its FIMM effect has the opposite sign.
 
-This analysis matches drugs by name across the whole Beat AML panel rather than restricting to the 116 drugs the recommender models, so it covers 75 shared drugs rather than the 69 of Section~\ref{sec:fimmres}. Across those 75 drugs, PEAR1 effects agree modestly (Spearman $0.29$, $p=0.013$; Figure~\ref{fig:pear1}), and 15 of the 20 drugs with $q<0.10$ in Beat AML point the same way in FIMM (sign test $p=0.021$). The agreement is in direction more than in size: only 2 of those 15 reach $p<0.05$ on their own in FIMM, and across all 75 FIMM tests 3 drugs reach $p<0.05$ where about 4 are expected by chance. We therefore treat only venetoclax, the one pre-stated drug among the three, as replicated; tozasertib ($p=0.006$) and MLN-8054 ($p=0.043$) are leads, not findings. Fitting PEAR1 alone, without the covariates, weakens the agreement (Spearman $0.17$, $p=0.15$), so the cross-cohort match depends on adjusting for stemness, age and timepoint, which differ between the cohorts. The survival effect in patients under 45 could not be tested in FIMM, which has only 26 such patients.
+This analysis matches drugs by name across the whole Beat AML panel rather than restricting to the 116 drugs the recommender models, so it covers 75 shared drugs rather than the 69 of Section~\ref{sec:fimmres}. Across those 75 drugs, PEAR1 effects agree modestly, and most of the drugs with $q<0.10$ in Beat AML point the same way in FIMM (Table~\ref{tab:pear1}; Figure~\ref{fig:pear1}). The agreement is in direction more than in size: only 2 of those 15 reach $p<0.05$ on their own in FIMM, and across all 75 FIMM tests 3 drugs reach $p<0.05$ where about 4 are expected by chance. We therefore treat only venetoclax, the one pre-stated drug among the three, as replicated; tozasertib ($p=0.006$) and MLN-8054 ($p=0.043$) are leads, not findings. Fitting PEAR1 alone, without the covariates, weakens the agreement (Spearman $0.17$, $p=0.15$), so the cross-cohort match depends on adjusting for stemness, age and timepoint, which differ between the cohorts. The survival effect in patients under 45 could not be tested in FIMM, which has only 26 such patients.
 
 \begin{table}[ht]
 \small
@@ -499,24 +408,6 @@ Panobinostat & The Beat AML result may be a chance finding ``among the 122 drugs
 \end{tabularx}
 \end{table}
 
-\begin{figure}[!ht]
-\centering
-\begin{tikzpicture}[node distance=0.42cm,
-  box/.style={draw=primaryblue, rounded corners=3pt, fill=lightblue, align=center, font=\small, minimum height=1.65cm, text width=3.35cm, inner sep=3pt},
-  arr/.style={-{Stealth[length=2.2mm]}, thick, primaryblue}]
-\node[box] (ev) {\textbf{Evidence}\\79 numbered facts\\(E1--E79)};
-\node[box, right=of ev] (llm) {\textbf{Gemma 4, local}\\fixed rules,\\one JSON reply};
-\node[box, right=of llm] (out) {\textbf{Draft}\\summary, findings,\\one hypothesis per drug};
-\node[box, right=of out, fill=white] (chk) {\textbf{Automatic check}\\evidence ids, numbers,\\strength cap};
-\node[box, below=0.55cm of chk, fill=white, draw=cautionorange] (test) {\textbf{Test against data}\\the drafted mechanisms};
-\draw[arr] (ev) -- (llm);
-\draw[arr] (llm) -- (out);
-\draw[arr] (out) -- (chk);
-\draw[arr] (chk) -- (test);
-\end{tikzpicture}
-\caption{Mechanism drafting. The model sees only the numbered evidence and must cite it; a script checks the citations and numbers and caps overstated strength; the drafted mechanisms are then tested against the data, which the check cannot do.}
-\label{fig:llm}
-\end{figure}
 
 Three points stand out. First, the one flagged number was ours. The cited items concern the 75 FIMM drugs; ``122'' came from a rule in our own system prompt, which quoted the size of an earlier Beat AML screen. The check caught an inconsistency we had introduced, which argues for holding prompt text to the same grounding rule as the evidence. Second, errors without numbers pass the check. The summary called PEAR1 ``a robust biomarker'' that ``identifies specific drug sensitivities, such as venetoclax''. The evidence supports a candidate marker, and the venetoclax association is resistance, not sensitivity.
 
@@ -524,41 +415,18 @@ Third, the venetoclax hypothesis is testable, and it did not survive testing. It
 
 \section{Discussion}
 \label{sec:analysis}
-\subsection{Why the learned model beats the rules}
-The rules encode one lesion--drug link each and leave the rest of the list in potency order, which for the drug-standardized target is no better than chance. The ridge model learns graded effects for every drug, including links no rule covers, and above all the dependence on maturation state. The ablation shows that most of the gain beyond genomics comes from six cell-type scores. These are cheap to compute from routine RNA-seq and have a direct biological reading.
+The learned model beats the rules because it learns a graded effect for every drug, including links no rule covers, and above all the dependence on maturation state. Most of the gain beyond genomics comes from the six cell-type scores, which are cheap to compute from routine RNA-seq. Pooling across drugs did not help: M2 was designed to share information, but with about 270 training patients a regularized linear model per drug was the better choice. The holdout is also more drug-sensitive (25.3\% of tested pairs fall below the cutoff, against 17.8\% in Waves1+2; Appendix Figure~\ref{fig:potency}), which raises every model's precision, probably through drift in assay or sample processing between waves. Comparisons within the holdout are paired on the same patients, so they are unaffected and agree with cross-validation.
 
-\subsection{Pooling across drugs did not help}
-M2 was designed to share information across drugs, which should help with only about 270 training patients. It was nonetheless worse than per-drug ridge, and with mutations only it failed to beat the rules on the holdout. With this many patients, a regularized linear model per drug was the better choice. Adding the rules on top of M1 did not help either, because M1 already learns the FLT3 links.
+The two clinical results are negative. The predicted cytarabine score does not track induction response, which likely reflects induction combining cytarabine with an anthracycline that is not on the panel, a short culture that misses the marrow microenvironment and drug pharmacokinetics, and induction failure partly reflecting patient fitness. This is a finding about the ex vivo cytarabine readout rather than the model. The survival association did not replicate in TCGA, for three non-exclusive reasons: it may be a chance finding among several clinical tests; TCGA's exome calls under-detect key inputs (FLT3-ITD in 16\% of TCGA patients against 24\% in Beat AML, SRSF2 in 2\% against 12\%); and the cohorts differ in era, treatment and composition. The feature mapping itself appears sound: the monocyte-like score separates FAB M4/M5 cases, predicted scores have similar spread in both cohorts, and approximate ELN and age give a sensible C-index. A first TCGA run silently imputed seven undefined expression features; this was caught by checking feature distributions and fixed before interpretation, and the conclusion did not change.
 
-\subsection{The holdout cohort is more drug-sensitive}
-25.3\% of tested Waves3+4 pairs fall below the sensitivity cutoff, against 17.8\% in Waves1+2, using Waves1+2 scaling (Appendix Figure~\ref{fig:potency}). Every model's holdout precision is higher as a result, and even the population list (B0) gains some lift on the holdout ($+0.064$). Likely causes are drift in the assay or sample processing between waves. Comparisons between models within the holdout, which are paired on the same patients, are unaffected, and they agree with cross-validation.
-
-\subsection{Why the induction result is negative}
-The predicted cytarabine score cannot be expected to anticipate induction response if the observed ex vivo result does not, and in this cohort it does not. Plausible reasons are that induction combines cytarabine with an anthracycline, which is not on the panel; that a short culture misses the marrow microenvironment and drug pharmacokinetics; and that induction failure partly reflects patient fitness. This is a finding about the ex vivo readout for cytarabine, not about the model.
-
-\subsection{Why the survival result did not replicate}
-Three explanations are possible and cannot be separated here. First, the Beat AML association may be a chance finding among the several clinical tests we ran. Second, TCGA's exome calls under-detect two of the cytarabine model's strongest inputs: FLT3-ITD, its largest weight, is called in 16\% of TCGA patients against 24\% in Beat AML, and SRSF2 in 2\% against 12\%. Third, the cohorts differ in era (TCGA patients were diagnosed 2001--2010), treatment and composition. The feature mapping itself appears sound. The mapped monocyte-like score separates FAB M4/M5 cases strongly (mean $3.6$ vs $-1.6$), predicted scores have a similar spread in both cohorts (SD $0.31$ vs $0.40$), and approximate ELN and age give a sensible C-index. A first TCGA run contained a bug: genes with missing values in the TCGA expression file made seven expression features undefined, and these were silently imputed. It was found by checking feature distributions and fixed before the results were interpreted, and the conclusion did not change.
-
-\subsection{What the language model contributed}
-The model was useful as a drafting step. In one pass it turned 79 facts into three explicit, testable mechanisms with their evidence attached, and laying the venetoclax argument out link by link made its missing link easy to see and to test. It was not reliable as an interpreter. It bridged that missing link with plausible biology, described a resistance association as a sensitivity, and promoted a candidate marker to a robust one. A citation and number check catches only part of this, because most interpretive errors contain no number. The workflow that worked was draft, check, then test against the data, and the test is the step that produced knowledge: here, that PEAR1's venetoclax association is not a monocytic effect. Letting the model look up pathway and drug--target databases itself, through tool calls, would let it replace an assumed link with a retrieved one, but the result would still need the same test.
-
-\subsection{What the model does and does not deliver}
-The target is ex vivo sensitivity, so a high-ranked drug is one the patient's cells respond to in culture. The honest reading of the output is a shortlist of five drugs worth screening or weighing alongside a clinician's own judgement, not a treatment decision. That is also why the two negative results above matter as much as the positive ones: the ranking transfers across cohorts, but we have no evidence that acting on it improves patient outcomes, and for cytarabine specifically the ex vivo readout does not track the clinical response it would need to track.
+The language model was useful as a drafting step but not as an interpreter. In one pass it turned 79 facts into three explicit, testable mechanisms, and laying the venetoclax argument out link by link exposed its missing link. It bridged that link with plausible biology, described a resistance association as sensitivity, and promoted a candidate marker to a robust one, errors that a number check mostly misses. Testing against the data was the step that produced knowledge: PEAR1's venetoclax association is not a monocytic effect. The output is therefore a shortlist of five drugs worth screening alongside clinical judgement, not a treatment decision. The ranking transfers across cohorts, but we have no evidence that acting on it improves patient outcomes, and for cytarabine the ex vivo readout does not track the clinical response it would need to track.
 
 \section{Limitations and next steps}
-\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-\item The induction-failure model is validated on a locked later wave of the same programme only; the FIMM check was inconclusive (16 events, and a different outcome definition), so it has no external validation.
-\item FIMM shares 69 of the 116 drugs and is 39\% relapsed samples, so the external ranking result covers a smaller panel and a partly different disease setting than the Beat AML holdout.
-\item The target is ex vivo sensitivity. A high-ranked drug is one the patient's cells respond to in culture; we show no evidence that treating by this ranking improves outcomes, and for cytarabine the ex vivo readout did not track induction response.
-\item The sensitivity cutoff ($\z<-0.84$) is our choice, and the holdout's higher sensitivity rate shows that $\z$-scaling across waves is imperfect.
-\item The clinical analyses are retrospective. Treatment was not assigned by the model, few patients received venetoclax-based induction, and anthracyclines are absent from the panel.
-\item The TCGA analysis approximates ELN2017, lacks treatment details, and depends on exome mutation calls that miss some lesions.
-\item Expression features were fitted on all Waves1+2 RNA-seq specimens, including patients held out within cross-validation folds. This uses no drug or outcome labels and does not affect the Waves3+4 holdout.
-\item The three PEAR1 drug predictions were fixed from Beat AML before FIMM was analysed but were not formally registered. FIMM has 85 to 109 patients per drug, so the trametinib test is underpowered, and the PEAR1 survival effect in patients under 45 could not be tested there.
-\item The language-model results come from one model and one run, and wording and flags change between runs. We assembled the evidence list ourselves, partly by hand, and refined the prompt rules on the same evidence, which may steer the model. The automatic check tests whether numbers are traceable, not whether conclusions are correct.
-\end{itemize}
+The external evidence is thinner than the holdout suggests. The induction-failure model is validated on a locked later wave of the same programme only, since its FIMM check was inconclusive (16 events, and a different outcome definition). FIMM shares 69 of the 116 drugs and is 39\% relapsed samples, so the external ranking covers a smaller panel in a partly different disease setting. The sensitivity cutoff ($\z<-0.84$) is our choice, and the holdout's higher sensitivity rate shows that $\z$-scaling across waves is imperfect. The TCGA analysis approximates ELN2017, lacks treatment details and depends on exome calls that miss some lesions. FIMM has only 85 to 109 patients per PEAR1 drug, so the trametinib test is underpowered and the PEAR1 survival effect in patients under 45 could not be tested there. Expression features were fitted on all Waves1+2 RNA-seq specimens, including patients held out within cross-validation folds; this uses no drug or outcome labels and does not affect the Waves3+4 holdout.
 
-\textbf{Next steps.} In order of value: a venetoclax-focused analysis comparing predicted sensitivity with the outcomes of venetoclax-treated patients, which is the one drug where the prediction is strong enough and the clinical use common enough to test; a prospective check of the ten-anchor partial screen, since that is the cheapest version of the method a laboratory could actually run; and replication of the induction-failure model in a cohort with a first-induction response outcome. For interpretation, the drafting pipeline could query pathway and drug--target databases through tool calls, so that each drafted mechanism arrives with retrieved support and a test that can be run on the data.
+The clinical conclusions are limited by design. The target is ex vivo sensitivity, so a high-ranked drug is one the patient's cells respond to in culture, and we show no evidence that treating by this ranking improves outcomes. The clinical analyses are retrospective: treatment was not assigned by the model, few patients received venetoclax-based induction, and anthracyclines are absent from the panel. For cytarabine, the ex vivo readout did not track induction response. The language-model results come from one model and one run, and wording and flags change between runs. We assembled the evidence list ourselves, partly by hand, and refined the prompt rules on that same evidence, which may steer the model. The automatic check tests whether numbers are traceable, not whether conclusions are correct.
+
+In order of value, the next steps are: a venetoclax-focused analysis comparing predicted sensitivity with the outcomes of venetoclax-treated patients, since it is the one drug where the prediction is strong enough and the clinical use common enough to test; a prospective check of the ten-anchor partial screen, the cheapest version of the method a laboratory could actually run; and replication of the induction-failure model in a cohort with a first-induction response outcome. For interpretation, the drafting pipeline could query pathway and drug--target databases through tool calls, so that each drafted mechanism arrives with retrieved support and a test that can be run on the data.
 
 \section*{Author contributions}
 Vania Halim built the drug recommender (target definition, features, baselines, M1 and M2, ablations and the Beat AML holdout evaluation) and the induction and survival clinical analyses. Arrio Gonsalves verified the reproduction of the published cell-type scores, ran the TCGA-LAML external survival validation, ran the pre-stated PEAR1 drug-response replication in FIMM, and built the language-model drafting pipeline with its automatic check and the test of its venetoclax hypothesis. Shreyan Nalwad built the induction-failure model, the FIMM external validation, the partial-screen experiment and the supporting maturation, clustering and PEAR1 analyses. All authors contributed to the write-up.

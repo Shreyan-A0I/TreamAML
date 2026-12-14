@@ -1,25 +1,41 @@
 \begin{figure}[ht]
 \centering
 \begin{tikzpicture}[
- box/.style={draw=gray!50,rounded corners=2pt,minimum height=1.15cm,font=\small,align=center,text width=3.3cm},
- train/.style={box,fill=lightblue},
- test/.style={box,fill=orange!15},
- clin/.style={box,fill=green!9},
- ext/.style={box,fill=gray!8},
- tier/.style={font=\scriptsize,gray,align=center},
- arr/.style={-{Stealth[length=2mm]},gray!70,thick}]
- \node[train] (cv) at (0,0) {\textbf{Waves1+2}\\266 patients\\5-fold CV, model choice};
- \node[test]  (ho) at (4.8,0) {\textbf{Waves3+4}\\163 patients\\holdout, scored once};
- \node[clin]  (cl) at (4.8,-2.6) {\textbf{Induction cohort}\\239 patients\\CR vs refractory; OS};
- \node[ext]   (tc) at (9.6,-2.6) {\textbf{TCGA-LAML}\\138 non-APL patients\\overall survival};
- \node[tier,below=2pt of ho] {\textit{Tier 1}: ranking vs observed screen};
- \node[tier,below=2pt of cl] {\textit{Tier 2}: retrospective, same programme};
- \node[tier,below=2pt of tc] {\textit{Tier 3}: external};
- \draw[arr] (cv) -- node[above,font=\scriptsize,gray]{freeze} (ho);
- \draw[arr] (cv.south) |- node[pos=0.3,left,font=\scriptsize,gray,align=right]{out-of-fold\\predictions} (cl.west);
- \draw[arr] (ho.south) ++(0,-0.45) -- node[right,font=\scriptsize,gray]{holdout predictions} (cl.north);
- \draw[arr] (cl) -- node[above,font=\scriptsize,gray]{frozen model} (tc);
+ box/.style={draw=gray!50,rounded corners=2pt,minimum height=1.25cm,inner sep=5pt,font=\small,align=left,text width=4.7cm},
+ dev/.style={box,fill=lightblue,text width=2.6cm,align=center},
+ model/.style={box,fill=gray!25,text width=3.6cm,align=center,line width=0.8pt},
+ rank/.style={box,fill=orange!15},
+ clin/.style={box,fill=green!12},
+ ext/.style={box,fill=gray!10},
+ arr/.style={-{Stealth[length=2mm]},gray!70,thick},
+ line/.style={gray!70,thick}]
+ % Development cohort
+ \node[dev] (cv) at (0,0) {\textbf{Waves1+2}\\266 patients};
+ % Two models, each fitted on Waves1+2
+ \node[model] (rec) at (4.3,1.2) {\textbf{Drug recommender} (M1)\\\scriptsize per-drug ridge; frozen before testing};
+ \node[model] (ind) at (4.3,-2.0) {\textbf{Induction-failure model}\\\scriptsize fitted on 208 induction patients};
+ % Validation results, one row per test
+ \node[rank] (r1) at (10.2,2.8) {\textbf{Waves3+4 holdout} (163)\\Top-five ranking, scored once.};
+ \node[ext]  (r2) at (10.2,1.2) {\textbf{FIMM} (109), external\\Ranking on 69 drugs.};
+ \node[ext]  (r3) at (10.2,-0.4) {\textbf{TCGA-LAML} (138), external\\Survival: hazard ratio of score.};
+ \node[clin] (r4) at (10.2,-2.0) {\textbf{Waves3+4 locked test} (106)\\Refractory vs responders.};
+ \node[ext]  (r5) at (10.2,-3.6) {\textbf{FIMM check} (16 events)\\Inconclusive; no external validation.};
+ % Fan-out from Waves1+2 to the two models
+ \draw[line] (cv.east) -- (2.2,0);
+ \draw[arr] (2.2,0) |- (rec.west);
+ \draw[arr] (2.2,0) |- (ind.west);
+ % Recommender outputs
+ \draw[line] (rec.east) -- (6.6,1.2);
+ \draw[line] (6.6,2.8) -- (6.6,-0.4);
+ \draw[arr] (6.6,2.8) -- (r1.west);
+ \draw[arr] (6.6,1.2) -- (r2.west);
+ \draw[arr] (6.6,-0.4) -- (r3.west);
+ % Induction-failure model outputs
+ \draw[line] (ind.east) -- (6.6,-2.0);
+ \draw[line] (6.6,-2.0) -- (6.6,-3.6);
+ \draw[arr] (6.6,-2.0) -- (r4.west);
+ \draw[arr] (6.6,-3.6) -- (r5.west);
 \end{tikzpicture}
-\caption{Study design. All modelling choices were made by cross-validation within Waves1+2. The frozen model was then scored once on Waves3+4 (ranking validation), related to induction response and survival using predictions that are out-of-sample for every patient, and applied unchanged to TCGA-LAML.}
+\caption{Study design. Both models were chosen by cross-validation within Waves1+2 only. The drug recommender was frozen and then applied, without refitting, to the Waves3+4 holdout, FIMM and TCGA-LAML. The induction-failure model was tested on the locked Waves3+4 patients. Its FIMM check was inconclusive, so it has no external validation. The induction-cohort link for the recommender's cytarabine prediction is reported in the text.}
 \label{fig:design}
 \end{figure}
