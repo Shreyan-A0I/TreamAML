@@ -3,6 +3,7 @@
 \usepackage{amsmath,amssymb,mathtools,booktabs,tabularx,array,microtype}
 \usepackage{natbib}
 \usepackage{xcolor,colortbl,tikz,fancyhdr}
+\usepackage{subcaption}
 \captionsetup{font=small,labelfont=bf}
 \usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!55!black]{hyperref}
 \usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric}
@@ -30,7 +31,7 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-Standard induction chemotherapy for acute myeloid leukemia is assigned by ELN 2022 risk, a classification based on cytogenetics and mutations. Most patients receieve standard chemotherapy, but it fails about 30\% of patients, and this result is not know until after 4--5 weeks, when they are most vulnerable and their next treatment is hardest to choose. Ex vivo drug screens could guide that choice, but they are too expensive for routine use and have a high failure rate. \citet{bottomly2022} showed that a maturation score, which summarizes the proportions and maturation states of leukemic cells, is linked to overall survival and drug response. We present TreatAML, a three-part system that aims to predict induction response, recommend drugs, and formulate a hypothesis. (i) Gradient boosting predicts induction failure with AUROC $0.81$ on a locked later cohort, against $0.65$ for ELN 2022 risk alone. (ii) A per-drug ridge model ranks 116 drugs within each patient and produces a list of top 5 drugs the patient is most sensitive to. For 46\% of held-out patients, its top five include a truly sensitive drug, against 38\% for genotype-matched rules and 25\% by chance. The advantage replicates in an independent Finnish cohort (FIMM) measured with a different assay. (iii) A local language model drafts mechanistic hypotheses from the project's findings. Its drafts pass an automatic citation check, which tests traceability rather than truth, but its venetoclax hypothesis failed a direct test. Two clinical tests were negative: cytarabine sensitivity did not predict induction response, and a Beat AML survival association did not replicate in TCGA-LAML. TreatAML's output is a shortlist for screening, not a treatment decision. TreatAML is not a diagnostic tool; it is meant to help guide treatment selection, with clinical judgment making the final call.
+Standard induction chemotherapy for acute myeloid leukemia is assigned by ELN 2022 risk, a classification based on cytogenetics and mutations. Most patients receive standard chemotherapy, but it fails about 30\% of patients, and this result is not known until after 4--5 weeks, when they are most vulnerable and their next treatment is hardest to choose. Ex vivo drug screens could guide that choice, but they are too expensive for routine use and have a high failure rate. \citet{bottomly2022} showed that a maturation score, which summarizes the proportions and maturation states of leukemic cells, is linked to overall survival and drug response. We present TreatAML, a three-part system that aims to predict induction response, recommend drugs, and formulate a hypothesis. (i) Gradient boosting predicts induction failure with AUROC $0.81$ on a locked later cohort, against $0.65$ for ELN 2022 risk alone. (ii) A per-drug ridge model ranks 116 drugs within each patient and produces a list of top 5 drugs the patient is most sensitive to. On held-out patients, an average of 46\% of its top five drugs are truly sensitive, against 38\% for genotype-matched rules and 25\% by chance. The advantage replicates in an independent Finnish cohort (FIMM) measured with a different assay. (iii) A local language model drafts mechanistic hypotheses from the project's findings. Its drafts are screened by an automatic citation check, which tests traceability rather than truth, and its venetoclax hypothesis failed a direct test. Two clinical tests were negative: cytarabine sensitivity did not predict induction response, and a Beat AML survival association did not replicate in TCGA-LAML. TreatAML's output is a shortlist for screening, not a treatment decision. TreatAML is not a diagnostic tool; it is meant to help guide treatment selection, with clinical judgment making the final call.
 \end{abstract}
 \section{Introduction and background}\label{sec:prior}
 Acute myeloid leukemia (AML) is treated mostly by risk group. Fit patients receive intensive induction (``7+3'' cytarabine and an anthracycline), unfit patients receive venetoclax with a hypomethylating agent \citep{dinardo2020viale}, and targeted inhibitors are added when the tumor carries an actionable lesion such as FLT3-ITD or an IDH mutation \citep{dohner2017eln}. A genomic alteration is an actionable lesion when a targeted drug is an established or investigational option for it. Many patients have no actionable lesion, and response within a risk group varies widely.
@@ -268,7 +269,7 @@ PEAR1, one of the expression features, predicts survival in patients under 45 be
 
 Table~\ref{tab:pear1} gives the outcome of the three predictions fixed before FIMM was analysed. Venetoclax replicated: the FIMM effect is as large as in Beat AML. In plainer terms, taking the lowest and highest thirds of patients by PEAR1, 38\% of the lowest third had cells more venetoclax-resistant than the cohort's median patient, against 63\% of the highest third in Beat AML and 62\% in FIMM. Trametinib went in the predicted direction but was borderline. Panobinostat did not replicate: its FIMM effect has the opposite sign.
 
-This analysis matches drugs by name across the whole Beat AML panel rather than restricting to the 116 drugs the recommender models, so it covers 75 shared drugs rather than the 69 of Section~\ref{sec:fimmres}. Across those 75 drugs, PEAR1 effects agree modestly, and most of the drugs with $q<0.10$ in Beat AML point the same way in FIMM (Table~\ref{tab:pear1}). The agreement is in direction more than in size: only 2 of those 15 reach $p<0.05$ on their own in FIMM, and across all 75 FIMM tests 3 drugs reach $p<0.05$ where about 4 are expected by chance. We therefore treat only venetoclax, the one pre-stated drug among the three, as replicated; tozasertib ($p=0.006$) and MLN-8054 ($p=0.043$) are leads, not findings. Fitting PEAR1 alone, without the covariates, weakens the agreement (Spearman $0.17$, $p=0.15$), so the cross-cohort match depends on adjusting for stemness, age and timepoint, which differ between the cohorts. The survival effect in patients under 45 could not be tested in FIMM, which has only 26 such patients.
+This analysis matches drugs by name across the whole Beat AML panel rather than restricting to the 116 drugs the recommender models, so it covers 75 shared drugs rather than the 69 of Section~\ref{sec:fimmres}. Across those 75 drugs, PEAR1 effects agree modestly, and most of the drugs with $q<0.10$ in Beat AML point the same way in FIMM (Table~\ref{tab:pear1}). The agreement is in direction more than in size: only 2 of the 15 that agree reach $p<0.05$ on their own in FIMM, and across all 75 FIMM tests 3 drugs reach $p<0.05$ where about 4 are expected by chance. We therefore treat only venetoclax, the one pre-stated drug among the three, as replicated; tozasertib ($p=0.006$) and MLN-8054 ($p=0.043$) are leads, not findings. Fitting PEAR1 alone, without the covariates, weakens the agreement (Spearman $0.17$, $p=0.15$), so the cross-cohort match depends on adjusting for stemness, age and timepoint, which differ between the cohorts. The survival effect in patients under 45 could not be tested in FIMM, which has only 26 such patients.
 
 \begin{table}[ht]
 \small
@@ -334,7 +335,6 @@ Vania Halim built the drug recommender (target definition, features, baselines, 
 
 \section{Conclusion}
 Molecular profiles at diagnosis, and in particular the tumor's maturation state, recover a substantial part of the patient-specific information in an ex vivo drug screen. A simple per-drug ridge model beats genotype-matched rules at the top of the ranking on patients accrued later, and the same gain appears in an independent Finnish cohort with a different assay, which is the strongest claim in this report. The largest benefit is for patients who have no actionable lesion, where current genomic rules do no better than chance, and venetoclax response is especially well predicted. A companion model on routine diagnosis data identifies who will fail standard induction better than ELN 2022 risk does. Against this, we found no evidence that ex vivo cytarabine sensitivity, measured or predicted, anticipates response to induction, and an apparent survival association in Beat AML did not replicate in TCGA. Taken together, the maturation-state view of drug response that \citet{bottomly2022} established descriptively does support prediction, and it supports it well enough to hand a clinician a shortlist, but what that shortlist predicts is the screen, not the patient.
-\clearpage
 \renewcommand{\bibsection}{\section*{References}}
 \begingroup
 \raggedright
@@ -344,28 +344,25 @@ Molecular profiles at diagnosis, and in particular the tumor's maturation state,
 
 \appendix
 \section{Exploratory data analysis of Waves1+2 and Waves3+4}\label{app:explore}
-We explored both waves before modelling, using the same training (Waves1+2) and test (Waves3+4) split as the main analysis. The figures below are the ones the main text draws on; each is summarized with what it shows and why it matters for the design.
+We explored both waves before modelling, using the same training (Waves1+2) and test (Waves3+4) split as the main analysis. Figure~\ref{fig:explore} shows the checks the main text draws on.
 
 \begin{figure}[ht]
 \centering
-\includegraphics[width=0.75\linewidth]{figures/exploration/survival_km.png}
-\caption{Overall survival by split (Kaplan--Meier). Median survival is about 1.5 years in Waves1+2 and 1.0 year in Waves3+4, and follow-up ends near 7 and 3.4 years. Ranking metrics such as the concordance index are more appropriate than raw curves for this comparison.}
-\label{fig:km}
+\begin{subfigure}[t]{0.32\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/exploration/survival_km.png}
+\caption{Overall survival by split}\label{fig:km}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/exploration/venetoclax_monocyte.png}
+\caption{Venetoclax vs monocyte-like score}\label{fig:venmono}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/exploration/potency_shift.png}
+\caption{Mean AUC per drug by wave}\label{fig:potency}
+\end{subfigure}
+\caption{Exploratory checks. (a) Kaplan--Meier overall survival: median about 1.5 years in Waves1+2 and 1.0 year in Waves3+4, with follow-up ending near 7 and 3.4 years. (b) Venetoclax AUC rises with the monocyte-like score (Spearman 0.70, 142 training patients), confirming the AUC direction and the sample joins. (c) Mean AUC per drug: more drugs sit below the identity line, so Waves3+4 is somewhat more drug-sensitive.}
+\label{fig:explore}
 \end{figure}
 
-\begin{figure}[ht]
-\centering
-\includegraphics[width=0.75\linewidth]{figures/exploration/venetoclax_monocyte.png}
-\caption{Venetoclax AUC against the monocyte-like score in training patients (Spearman 0.70, 142 patients). Higher monocytic scores go with higher AUC, which means more resistance. This matches the biology in the main text and confirms the AUC direction and the sample joins.}
-\label{fig:venmono}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=0.75\linewidth]{figures/exploration/potency_shift.png}
-\caption{Mean AUC per drug in Waves1+2 (x) and Waves3+4 (y). Most drugs lie near the red line, but more sit below it, so the test wave is somewhat more drug-sensitive. This shift is consistent with the higher holdout precision reported in the Results.}
-\label{fig:potency}
-\end{figure}
-
-Two further checks are not shown. Per-patient expression medians are about 3.0 in both waves, so there is no global offset. Mutation frequencies match for most genes, but CEBPA is about 10\% in Waves1+2 and 4\% in Waves3+4, and NF1 is under 1\% against about 7\%. The most variable genes are dominated by sex-linked genes such as XIST and RPS4Y1. The features used here are fixed gene sets rather than learned factors, which limits this risk, but we did not check whether sex-linked genes appear in the WGCNA modules.
+Two further checks are not shown. Per-patient expression medians are about 3.0 in both waves, and mutation frequencies match for most genes, except CEBPA (about 10\% in Waves1+2, 4\% in Waves3+4) and NF1 (under 1\%, against about 7\%). Sex-linked genes such as XIST and RPS4Y1 dominate the most variable genes; our features are fixed gene sets, which limits this risk, but we did not check the WGCNA modules for them.
 \end{document}
