@@ -66,7 +66,7 @@ TCGA-LAML \citep{tcga2013laml}, obtained from cBioPortal \citep{cerami2012cbiopo
 TCGA does not record some Beat AML inputs, which the frozen model needs to score patients. We estimated them: FLT3-ITD from in-frame insertions at codons 560--620, fusions from karyotype, and ELN2017 from karyotype and mutations. The ELN2017 estimate may misclassify some FLT3-ITD patients, since TCGA lacks the allelic ratio. Acute promyelocytic leukemia (APL) has a much better outcome and is excluded. The pre-specified test is the hazard ratio of the predicted score, adjusted for approximate ELN and age.
 \section{Methods}
 \subsection{Drug-standardized AUC target}
-Raw AUC mixes drug potency (some drugs kill nearly every sample at the tested doses), the patient's general sensitivity, and patient-specific response. Ranking by raw AUC mostly reproduces potency, which is the same for every patient. Drugs also share a general sensitivity factor: the median pairwise correlation of their AUCs is 0.29 (Appendix Figure~\ref{fig:drugcorr}). A model can therefore look good by learning general sensitivity rather than drug-specific response, which the standardized target and the baseline comparison are designed to guard against. The target is therefore the drug-standardized AUC,
+Raw AUC mixes drug potency (some drugs kill nearly every sample at the tested doses), the patient's general sensitivity, and patient-specific response. Ranking by raw AUC mostly reproduces potency, which is the same for every patient. Drugs also share a general sensitivity factor: the median pairwise correlation of their AUCs is 0.29. A model can therefore look good by learning general sensitivity rather than drug-specific response, which the standardized target and the baseline comparison are designed to guard against. The target is therefore the drug-standardized AUC,
 \begin{equation}
  \z_{pd}=\frac{\mathrm{AUC}_{pd}-\mu_d}{\sigma_d},
 \end{equation}
@@ -82,7 +82,7 @@ B1 is the genomic-rule baseline. Drugs whose curated targets match one of the pa
 \subsection{Models}
 Each model assigns a score to every patient–drug pair, and drugs are recommended in order of increasing score, since a lower score predicts stronger sensitivity. We compare the baselines with two learned models, M1 and M2.
 
-\textbf{M1 per-drug ridge} fits one ridge regression per drug, predicting that drug's $\z$ from standardized patient features. Ridge regression is a linear model whose penalty shrinks coefficients toward zero, which keeps predictions stable when there are many correlated features and only a few hundred patients. The penalty is chosen by efficient leave-one-out cross-validation over 21 values \citep{pedregosa2011sklearn}. We fit one model per drug because drugs respond to different biology: higher monocytic maturation predicts resistance to venetoclax but sensitivity to MEK inhibitors, so a single shared coefficient would average opposite effects. Each drug's coefficients stay readable, which lets us check whether a learned link matches known biology. The main model uses all features: the cell-type scores, module eigengenes, PEAR1 and LSC17, together with mutations and clinical variables.
+\textbf{M1 per-drug ridge} fits one ridge regression per drug, predicting that drug's $\z$ from standardized patient features. The penalty is chosen by efficient leave-one-out cross-validation over 21 values \citep{pedregosa2011sklearn}. We fit one model per drug because drugs respond to different biology: higher monocytic maturation predicts resistance to venetoclax but sensitivity to MEK inhibitors, so a single shared coefficient would average opposite effects. Each drug's coefficients stay readable, which lets us check whether a learned link matches known biology. The main model uses all features: the cell-type scores, module eigengenes, PEAR1 and LSC17, together with mutations and clinical variables.
 
 \textbf{M2 pooled gradient boosting} fits one XGBoost model \citep{chen2016xgboost} over all patient--drug pairs. It takes drug identity, kinase-family membership and an indicator for whether the drug targets one of the patient's mutated genes, so information can be shared across drugs with similar mechanisms. Gradient boosting can capture nonlinear effects and interactions that a linear model misses, which makes M2 a useful contrast to M1: if sharing across drugs and nonlinear modelling help, M2 should win, but with about 270 training patients it has less data per effect. Its settings (depth 4, 400 trees, learning rate 0.05) were fixed in advance rather than tuned on the holdout.
 \subsection{Evaluation}
@@ -90,21 +90,16 @@ Metrics are computed per patient over that patient's tested drugs and then avera
 
 Precision@5 is the fraction of the top five recommended drugs that are truly sensitive. Its chance value is the patient's prevalence of sensitive drugs, and lift@5 is precision@5 minus prevalence. Precision@5 is the primary metric, because a clinician is most likely to act on a short list of five drugs.
 
-NDCG@10 and Spearman correlation both measure how well the predicted ranking agrees with the true one, so they are closely related, but they weight the ranking differently. NDCG@10 is the normalized discounted cumulative gain over the top ten drugs. Each drug contributes its gain $\max(0,-\z)$, discounted by the logarithm of its rank, so a sensitive drug placed first counts for more than the same drug placed tenth. The sum is divided by the best possible value for that patient, which is the gain from sorting the drugs by their true $\z$.
-
-Spearman correlation is the rank correlation between the model's order and the observed order across all of a patient's tested drugs, running from $-1$ (reversed) through $0$ (unrelated) to $1$ (identical). Where NDCG@10 concentrates on the top of the list and on the strength of each response, which is closer to the clinical question, Spearman summarizes the whole list, including drugs a clinician would not consider. We report both: NDCG@10 checks the short list, and Spearman checks whether the rest of the ordering is sensible too.
+NDCG@10 and Spearman correlation both compare the predicted ranking with the observed one, but weight it differently. NDCG@10 discounts each drug's gain $\max(0,-\z)$ by the logarithm of its rank and divides by the best ordering for that patient, so it checks the short list. Spearman is the rank correlation across all of a patient's tested drugs, so it checks whether the rest of the ordering is sensible too.
 \subsection{Induction-failure model}\label{sec:indmethod}
 The recommender is most useful for patients who will not respond to standard induction, so we also ask whether those patients can be identified at diagnosis. The cohort is 314 Beat AML patients sampled at diagnosis who received standard induction, 31\% of them refractory; 208 Waves1+2 patients form the training set and 106 Waves3+4 patients a locked test. The inputs are deliberately routine: ELN 2022 risk \citep{dohner2022eln}, approximated from the mutation, fusion and karyotype calls; age, sex and de novo status; NPM1, FLT3-ITD, TP53, RUNX1 and ASXL1; and eight laboratory values (blood counts, blast percentages, LDH, albumin, creatinine). Logistic regression, random forest and gradient boosting \citep{chen2016xgboost} were compared by nested cross-validation within Waves1+2; the winner by mean outer AUROC was declared before the test wave was touched, refit on all of Waves1+2 and scored once.
 
 Because AUROC alone does not say how a model would be used, we also fix one operating point. The decision threshold is chosen on training out-of-fold predictions by the Youden rule ($0.29$) and never adjusted afterwards. For the comparison we move the ELN-only threshold until it flags the same fraction of responders, so the two models sit at the same false-positive rate and differ only in sensitivity. McNemar's exact test on the refractory patients compares the two sets of flags.
 
 \subsection{Clinical validation of the recommender}
-\subsubsection{Induction response}
-The clinical cohort comprises 239 patients sampled at diagnosis who received standard-chemotherapy induction with a recorded outcome: 74 refractory and 165 in complete response (CR, marrow blasts below 5\% with recovered blood counts) or CRi (the same marrow response with incomplete count recovery), following ELN criteria. A stricter subset with recorded 7+3 or HiDAC induction comprises 175 patients, 45 of whom were refractory. Each patient's predicted cytarabine drug-standardized AUC ($\z$) is out-of-sample: Waves1+2 predictions are out-of-fold, made by models trained on the remaining folds, and Waves3+4 predictions come from the model fitted on Waves1+2 alone. Clinical outcomes were never used in training. We fit logistic regressions of refractory status on ELN2017 risk group and age, adding either the observed or the predicted cytarabine $\z$. We report odds ratios per SD, likelihood-ratio tests, and AUROC from 20 repetitions of 5-fold cross-validation.
-\subsubsection{Survival}
-We model overall survival with Cox proportional hazards regression \citep{davidson2019lifelines}, with the predicted cytarabine drug-standardized AUC ($\z$) as the exposure and ELN2017 risk group and age as covariates. Hazard ratios are reported per SD of $\z$, where a value above 1 means higher predicted resistance goes with a higher death rate. Follow-up is shorter in Waves3+4 (about 3.4 years, against about 7 in Waves1+2; Appendix Figure~\ref{fig:km}), so we compare concordance indices rather than raw survival curves.
-\subsubsection{External survival validation}
-The frozen M1 model, fitted on Waves1+2, was applied to TCGA-LAML without refitting. Because the expression platform differs, we z-scored TCGA genes within TCGA, projected them onto the PC1 loadings learned in Beat AML, and rescaled each expression feature to the Beat AML training distribution. The pre-specified test is the hazard ratio of the predicted score adjusted for approximate ELN and age.
+The clinical cohort comprises 239 patients sampled at diagnosis who received standard-chemotherapy induction with a recorded outcome: 74 refractory and 165 in complete response (CR, marrow blasts below 5\% with recovered blood counts) or CRi (the same marrow response with incomplete count recovery), following ELN criteria. Each patient's predicted cytarabine drug-standardized AUC ($\z$) is out-of-sample: Waves1+2 predictions are out-of-fold, made by models trained on the remaining folds, and Waves3+4 predictions come from the model fitted on Waves1+2 alone. Clinical outcomes were never used in training. We fit logistic regressions of refractory status on ELN2017 risk group and age, adding either the observed or the predicted cytarabine $\z$, and report odds ratios per SD and AUROC from 20 repetitions of 5-fold cross-validation.
+
+For survival we use Cox proportional hazards regression \citep{davidson2019lifelines}, with the predicted cytarabine $\z$ as the exposure and ELN2017 risk group and age as covariates. Hazard ratios are reported per SD, where a value above 1 means higher predicted resistance goes with a higher death rate. Follow-up is shorter in Waves3+4 (about 3.4 years, against about 7 in Waves1+2; Appendix Figure~\ref{fig:km}), so we compare concordance indices rather than raw survival curves. The frozen M1 model was then applied to TCGA-LAML without refitting: because the expression platform differs, TCGA genes are z-scored within TCGA, projected onto the PC1 loadings learned in Beat AML, and rescaled to the Beat AML training distribution. The pre-specified test is the hazard ratio of the predicted score adjusted for approximate ELN and age.
 
 \subsection{PEAR1 drug-response replication in FIMM}\label{sec:pear1method}
 \citet{bottomly2022} reported PEAR1 as a prognostic marker, and in Beat AML its expression is also associated with ex vivo drug response. We asked whether those drug associations replicate in FIMM. For each drug and each cohort we fit the same least-squares model,
@@ -147,7 +142,7 @@ The results follow the clinical order of the two questions: first who needs an a
 \subsection{Who needs an alternative to induction?}
 On the locked Waves3+4 test set (106 patients, 33 refractory), gradient boosting on routine diagnosis data reached AUROC $0.81$ (95\% CI $[0.72, 0.88]$) against $0.65$ $[0.55, 0.74]$ for ELN 2022 risk alone (Table~\ref{tab:induction}). Age, favorable ELN risk, LDH, albumin and NPM1 contributed most. At the pre-fixed threshold the model flags 85\% of the patients who turned out to be refractory, while ELN risk at the same false-positive rate flags 58\%, a paired difference of $+0.27$ $[0.12, 0.42]$. Ten refractory patients are caught by the model and missed by ELN, and one the other way round (McNemar exact $p=0.012$, i.e.\ a 10-to-1 split this lopsided would arise by chance about once in eighty times if the two models were equally good). Among patients the model does not flag, 90\% did respond, against 76\% for ELN.
 
-Adding expression scores or drug-screen summaries to this model changed AUROC by only a few points (Table~\ref{tab:induction}), which is consistent with the negative cytarabine result in Section~\ref{sec:indresp}: who fails induction is largely a clinical question, and which drug to give instead is a molecular one. An external check in FIMM was inconclusive (16 events, and an outcome recorded as any complete remission rather than response to the first induction), so we do not claim external validity for this model.
+Adding expression scores or drug-screen summaries to this model changed AUROC by only a few points (Table~\ref{tab:induction}). The screen's own cytarabine result does not help either. On the 145 clinical-cohort patients tested with cytarabine, the observed ex vivo $\z$ does not separate refractory from responding patients (univariate AUROC $0.49$; adjusted odds ratio $1.02$ per SD, $[0.67, 1.54]$, $p=0.94$), and the predicted $\z$ does not improve on ELN2017 and age (cross-validated AUROC $0.736$ vs $0.739$). Who fails induction is largely a clinical question, and which drug to give instead is a molecular one. An external check in FIMM was inconclusive (16 events, and an outcome recorded as any complete remission rather than response to the first induction), so we do not claim external validity for this model.
 
 \begin{table}[ht]
 \small
@@ -188,7 +183,7 @@ Each ablation changes one ingredient of M1, so that its contribution can be isol
 \end{itemize}
 
 \subsection{Recommendation performance}
-Table~\ref{tab:main} gives the results. In cross-validation, M1 with all features is the best model: 33\% of its top five recommendations are truly sensitive, against 25\% for B1 and 18\% by chance, a paired gain over B1 of $+0.076$ $[0.050, 0.104]$. On the holdout, scored once, the gain replicates almost exactly ($+0.074$ $[0.034, 0.117]$), and M1 ranks the whole list far better than B1 (Spearman $0.27$ vs $0.07$). B1 by design reorders only a handful of drugs. Table~\ref{tab:subgroups} splits patients by actionable lesion. For the 94 training and 50 holdout patients with no lesion that B1 has a rule for, B1 falls back to the population list and does no better than chance, whereas M1 doubles precision@5 in CV ($0.245$ vs $0.123$) and improves it on the holdout ($0.416$ vs $0.300$). For FLT3-ITD patients, where the rules work well, M1 matches or slightly exceeds them, and this group also includes the few patients without DNA sequencing.
+Table~\ref{tab:main} gives the results. In cross-validation, M1 with all features is the best model: 33\% of its top five recommendations are truly sensitive, against 25\% for B1 and 18\% by chance, a paired gain over B1 of $+0.076$ $[0.050, 0.104]$. On the holdout, scored once, the gain replicates almost exactly ($+0.074$ $[0.034, 0.117]$), and M1 ranks the whole list far better than B1 (Spearman $0.27$ vs $0.07$). B1 by design reorders only a handful of drugs. For the 94 training and 50 holdout patients with no lesion that B1 has a rule for, B1 falls back to the population list and does no better than chance, whereas M1 doubles precision@5 in CV ($0.245$ vs $0.123$) and improves it on the holdout ($0.416$ vs $0.300$). For FLT3-ITD patients, where the rules work well, M1 matches or slightly exceeds them, and this group also includes the few patients without DNA sequencing.
 \begin{table}[ht]
 \small
 \centering
@@ -218,25 +213,8 @@ M1, shuffled labels & 0.195 & 0.230 & $-0.056$ & 0.257 & 0.235 & $-0.125$\\
 \end{tabular}
 \end{table}
 
-\begin{table}[ht]
-\small
-\centering
-\caption{Precision@5 by genomic subgroup. ``Random'' is each group's chance level. RAS pathway: NRAS, KRAS or PTPN11 mutation.}
-\label{tab:subgroups}
-\begin{tabular}{@{}lcccccccc@{}}
-\toprule
- & \multicolumn{4}{c}{Cross-validation} & \multicolumn{4}{c}{Holdout}\\
-\cmidrule(lr){2-5}\cmidrule(l){6-9}
-Subgroup & $n$ & Random & B1 & M1 all & $n$ & Random & B1 & M1 all\\
-\midrule
-FLT3-ITD & 60 & 0.283 & 0.497 & \textbf{0.557} & 38 & 0.289 & 0.426 & \textbf{0.516}\\
-RAS pathway & 62 & 0.129 & 0.265 & \textbf{0.332} & 41 & 0.161 & 0.444 & \textbf{0.522}\\
-No actionable lesion & 94 & 0.153 & 0.123 & \textbf{0.245} & 50 & 0.260 & 0.300 & \textbf{0.416}\\
-\bottomrule
-\end{tabular}
-\end{table}
 \subsection{Which drugs are predictable}
-Across all 116 drugs, the median Spearman correlation between predicted and observed $\z$ across held-out patients is $0.31$ (CV) and $0.30$ (holdout) for M1 with all features, against $0.20$ for mutations alone and $0.00$ for shuffled labels. Table~\ref{tab:drugs} shows clinically relevant drugs. Venetoclax is the clearest case. Its predictability rises from $0.43$ to $0.77$ on the holdout once expression is added, reflecting the progenitor-versus-monocytic biology described by \citet{bottomly2022}. Venetoclax inhibits BCL2, a protein that keeps leukemic cells alive by blocking apoptosis (programmed cell death). Progenitor-like cells depend on BCL2, so venetoclax can trigger their death. Monocytic cells rely more on MCL1 instead, and that dependence is one proposed reason they resist venetoclax \citep{pei2020}. Expression captures where a tumor sits on this progenitor-to-monocytic axis, which mutations do not, so the expression features are what make venetoclax predictable. MEK inhibitors also gain substantially from expression. FLT3 inhibitors are largely predictable from mutations alone. Cytarabine is moderate ($0.31$ on the holdout), and azacytidine is barely predictable.
+Across all 116 drugs, the median Spearman correlation between predicted and observed $\z$ across held-out patients is $0.31$ (CV) and $0.30$ (holdout) for M1 with all features, against $0.20$ for mutations alone and $0.00$ for shuffled labels. Table~\ref{tab:drugs} shows the clinically relevant drugs. Venetoclax is the clearest case. Its predictability rises from $0.43$ to $0.77$ on the holdout once expression is added, reflecting the progenitor-versus-monocytic biology described by \citet{bottomly2022}. Venetoclax inhibits BCL2, a protein that keeps leukemic cells alive by blocking apoptosis (programmed cell death). Progenitor-like cells depend on BCL2, so venetoclax can trigger their death. Monocytic cells rely more on MCL1 instead, and that dependence is one proposed reason they resist venetoclax \citep{pei2020}. Expression captures where a tumor sits on this progenitor-to-monocytic axis, which mutations do not, so the expression features are what make venetoclax predictable. MEK inhibitors also gain substantially from expression. FLT3 inhibitors are largely predictable from mutations alone. Cytarabine is moderate ($0.31$ on the holdout).
 \begin{table}[ht]
 \small
 \centering
@@ -250,12 +228,7 @@ Drug & Class & Mut. & All & $n$ & Mut. & All & 95\% CI\\
 \midrule
 \rowcolor{lightblue} Venetoclax & BCL2 & 0.20 & 0.65 & 138 & 0.43 & \textbf{0.77} & [0.70, 0.83]\\
 Cytarabine & chemotherapy & 0.35 & 0.45 & 135 & 0.21 & 0.31 & [0.15, 0.44]\\
-Azacytidine & hypomethylating & 0.05 & 0.13 & 94 & 0.04 & 0.20 & [-0.01, 0.39]\\
 Sorafenib & FLT3 (multi-kinase) & 0.49 & 0.57 & 146 & 0.46 & 0.52 & [0.38, 0.65]\\
-Quizartinib & FLT3 & 0.47 & 0.48 & 133 & 0.27 & 0.30 & [0.13, 0.45]\\
-Gilteritinib & FLT3 & 0.12 & 0.21 & 110 & 0.15 & 0.23 & [0.05, 0.39]\\
-Midostaurin & FLT3 (multi-kinase) & 0.50 & 0.50 & 107 & 0.37 & 0.44 & [0.27, 0.60]\\
-Crenolanib & FLT3 & 0.47 & 0.59 & 96 & 0.53 & 0.60 & [0.45, 0.71]\\
 Trametinib & MEK & 0.33 & 0.57 & 142 & 0.30 & 0.58 & [0.45, 0.69]\\
 Selumetinib & MEK & 0.22 & 0.54 & 114 & 0.47 & 0.64 & [0.48, 0.75]\\
 \bottomrule
@@ -281,41 +254,21 @@ M1 ridge, mutations + clinical & 0.279 & 0.116 & $+0.033$ [$-0.004$, $0.072$]\\
 \end{tabular}
 \end{table}
 \subsection{Adding a small screen}
-A full screen of about 120 drugs is slow and expensive, but a lab could test a few drugs quickly. We pick anchor drugs on Waves1+2 only, then predict every other drug from the molecular profile plus the patient's measured sensitivity to the anchors. Table~\ref{tab:anchor} reports precision@5 on the Waves3+4 holdout, scored on the same 96 non-anchor drugs throughout.
-
-\begin{table}[ht]
-\small
-\centering
-\caption{Precision@5 on the Waves3+4 holdout as anchor drugs are added. Anchors are chosen on Waves1+2 only. The last row uses anchors without the molecular profile.}
-\label{tab:anchor}
-\begin{tabular}{@{}lc@{}}
-\toprule
-Setup & Precision@5\\
-\midrule
-Molecular profile only & 0.46\\
-Profile + 3 anchors & 0.50\\
-Profile + 10 anchors & 0.55 ($+0.097$, 95\% CI $[0.061, 0.131]$)\\
-Profile + 20 anchors & 0.58\\
-10 anchors, no profile & 0.50\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-The two sources are complementary. A short screen of about ten drugs added to routine sequencing closes much of the gap to the full panel.
+A full screen of about 120 drugs is slow and expensive, but a lab could test a few drugs quickly. We pick anchor drugs on Waves1+2 only, then predict every other drug from the molecular profile plus the patient's measured sensitivity to those anchors. On the Waves3+4 holdout, scored on the same 96 non-anchor drugs throughout, ten anchors raise precision@5 from $0.46$ to $0.55$ ($+0.097$, 95\% CI $[0.061, 0.131]$), while ten anchors without the molecular profile reach only $0.50$. The two sources are complementary: a short screen of about ten drugs added to routine sequencing closes much of the gap to the full panel.
 
 \subsection{Why maturation features help}
-\textbf{Maturation defines drug response, not prognosis.} $k$-means with $k=3$ on the six cell-type scores splits patients into monocytic (115), primitive (HSC- and progenitor-like, 141) and intermediate GMP-like (174) groups. The groups differ in AUC on 59 of 144 drugs (Kruskal--Wallis, Benjamini--Hochberg $q<0.05$), but they add nothing to survival beyond ELN2017 and age (Cox likelihood ratio, $p=0.15$). Maturation state therefore tells us which drugs work, not how long a patient lives. This fits both the ablations, where the cell-type scores give the largest gain, and the negative clinical results in Section~\ref{sec:survival}.
+\textbf{Maturation defines drug response, not prognosis.} $k$-means with $k=3$ on the six cell-type scores splits patients into monocytic (115), primitive (HSC- and progenitor-like, 141) and intermediate GMP-like (174) groups. The groups differ in AUC on 59 of 144 drugs (Kruskal--Wallis, Benjamini--Hochberg $q<0.05$), but they add nothing to survival beyond ELN2017 and age (Cox likelihood ratio, $p=0.15$). Maturation state therefore tells us which drugs work, not how long a patient lives. This fits the ablations, where the cell-type scores give the largest gain, and it fits the survival results. In Beat AML a higher predicted cytarabine-resistance score was associated with shorter overall survival (hazard ratio $1.33$ per SD after adjustment for ELN2017 and age, $[1.09, 1.62]$, $p=0.005$; 229 patients, 100 deaths), but this was the pre-specified target for external validation and it did not replicate: in TCGA-LAML the adjusted hazard ratio was $0.94$ ($[0.74, 1.19]$, $p=0.59$; 138 non-APL patients, 91 deaths). Maturation state earns its place in the model as a guide to drug choice, not as a prognostic marker.
 
 Any particular clustering is a choice, so we checked that this conclusion is not an artifact of one method. Repeating the grouping with Gaussian mixtures, Ward hierarchical clustering and spectral clustering on a $k$-nearest-neighbour graph, and with $k$ from 2 to 4, the monocytic--primitive contrast in venetoclax response is present every time (Beat AML $\eta^2$ between $0.25$ and $0.29$ at $k=3$, all $p<10^{-18}$) and it replicates in FIMM for every method and every $k$ ($\eta^2$ between $0.11$ and $0.18$, all $p<0.004$). $k$-means is also the most stable of the four under resampling ($0.93$ at $k=3$). The grouping is a convenience for description; the drug-response difference it describes is not method-dependent. We therefore use the continuous scores, not cluster labels, as model features.
 
-\textbf{Mutation effects depend on maturation.} \citet{bottomly2022} reported that mutation effects on drug response depend on cell type. The clearest case is FLT3-ITD. Among the 100 FLT3-ITD patients tested with sorafenib, those with an above-median monocyte-like score are much less sensitive (mean $\z$ $-0.38$ vs $-1.30$, Welch $t$-test $p<0.001$). The same holds for sunitinib ($p<0.001$), quizartinib ($p=0.005$), midostaurin ($p=0.009$) and cabozantinib ($p=0.008$). A rule gives FLT3 inhibitors to every FLT3-ITD patient. A model that also sees maturation can rank them lower for monocytic tumors, which is consistent with M1 beating the rules even within the FLT3-ITD group (Table~\ref{tab:subgroups}). FIMM has only 17 FLT3-ITD patients, too few to repeat this test.
-
-\textbf{PEAR1.} PEAR1, one of the expression features, predicts survival in patients under 45 beyond stemness and beyond its own co-expression module. We fitted a Cox model adjusted for age, cytogenetic risk, the HSC-like score and module M3 without PEAR1, pooling Beat AML de novo patients and TCGA-LAML \citep{tcga2013laml} and stratifying by cohort. The hazard ratio is $2.67$ per SD (95\% CI $[1.50, 4.74]$, $p=0.001$, 39 deaths; TCGA alone $3.54$ $[1.32, 9.51]$), with no effect across all ages ($1.01$). PEAR1-high tumors are also more resistant to venetoclax, a result that replicates in FIMM (Section~\ref{sec:pear1res}).
+\textbf{Mutation effects depend on maturation.} \citet{bottomly2022} reported that mutation effects on drug response depend on cell type. The clearest case is FLT3-ITD. Among the 100 FLT3-ITD patients tested with sorafenib, those with an above-median monocyte-like score are much less sensitive (mean $\z$ $-0.38$ vs $-1.30$, Welch $t$-test $p<0.001$). The same holds for sunitinib ($p<0.001$), quizartinib ($p=0.005$), midostaurin ($p=0.009$) and cabozantinib ($p=0.008$). A rule gives FLT3 inhibitors to every FLT3-ITD patient. A model that also sees maturation can rank them lower for monocytic tumors, which is consistent with M1 beating the rules even within the FLT3-ITD group (precision@5 $0.52$ vs $0.43$ on the holdout). FIMM has only 17 FLT3-ITD patients, too few to repeat this test.
 
 \subsection{PEAR1 and drug response: a pre-stated replication in FIMM}\label{sec:pear1res}
+PEAR1, one of the expression features, predicts survival in patients under 45 beyond stemness and beyond its own co-expression module. We fitted a Cox model adjusted for age, cytogenetic risk, the HSC-like score and module M3 without PEAR1, pooling Beat AML de novo patients and TCGA-LAML \citep{tcga2013laml} and stratifying by cohort. The hazard ratio is $2.67$ per SD (95\% CI $[1.50, 4.74]$, $p=0.001$, 39 deaths; TCGA alone $3.54$ $[1.32, 9.51]$), with no effect across all ages ($1.01$). Its expression is also associated with ex vivo drug response, which we tested in FIMM.
+
 Table~\ref{tab:pear1} gives the outcome of the three predictions fixed before FIMM was analysed. Venetoclax replicated: the FIMM effect is as large as in Beat AML. In plainer terms, taking the lowest and highest thirds of patients by PEAR1, 38\% of the lowest third had cells more venetoclax-resistant than the cohort's median patient, against 63\% of the highest third in Beat AML and 62\% in FIMM. Trametinib went in the predicted direction but was borderline. Panobinostat did not replicate: its FIMM effect has the opposite sign.
 
-This analysis matches drugs by name across the whole Beat AML panel rather than restricting to the 116 drugs the recommender models, so it covers 75 shared drugs rather than the 69 of Section~\ref{sec:fimmres}. Across those 75 drugs, PEAR1 effects agree modestly, and most of the drugs with $q<0.10$ in Beat AML point the same way in FIMM (Table~\ref{tab:pear1}; Figure~\ref{fig:pear1}). The agreement is in direction more than in size: only 2 of those 15 reach $p<0.05$ on their own in FIMM, and across all 75 FIMM tests 3 drugs reach $p<0.05$ where about 4 are expected by chance. We therefore treat only venetoclax, the one pre-stated drug among the three, as replicated; tozasertib ($p=0.006$) and MLN-8054 ($p=0.043$) are leads, not findings. Fitting PEAR1 alone, without the covariates, weakens the agreement (Spearman $0.17$, $p=0.15$), so the cross-cohort match depends on adjusting for stemness, age and timepoint, which differ between the cohorts. The survival effect in patients under 45 could not be tested in FIMM, which has only 26 such patients.
+This analysis matches drugs by name across the whole Beat AML panel rather than restricting to the 116 drugs the recommender models, so it covers 75 shared drugs rather than the 69 of Section~\ref{sec:fimmres}. Across those 75 drugs, PEAR1 effects agree modestly, and most of the drugs with $q<0.10$ in Beat AML point the same way in FIMM (Table~\ref{tab:pear1}). The agreement is in direction more than in size: only 2 of those 15 reach $p<0.05$ on their own in FIMM, and across all 75 FIMM tests 3 drugs reach $p<0.05$ where about 4 are expected by chance. We therefore treat only venetoclax, the one pre-stated drug among the three, as replicated; tozasertib ($p=0.006$) and MLN-8054 ($p=0.043$) are leads, not findings. Fitting PEAR1 alone, without the covariates, weakens the agreement (Spearman $0.17$, $p=0.15$), so the cross-cohort match depends on adjusting for stemness, age and timepoint, which differ between the cohorts. The survival effect in patients under 45 could not be tested in FIMM, which has only 26 such patients.
 
 \begin{table}[ht]
 \small
@@ -331,58 +284,6 @@ Trametinib & sensitive & $-0.15$ (386) & $-0.23\pm0.12$ (109) & 0.063 & same dir
 Panobinostat & sensitive & $-0.25$ (222) & $+0.09\pm0.11$ (109) & 0.42 & opposite sign\\
 \midrule
 \multicolumn{6}{@{}p{0.92\textwidth}@{}}{\footnotesize All 75 shared drugs: Spearman of effects $0.29$ ($p=0.013$); 15 of the 20 drugs with Beat AML $q<0.10$ agree in sign ($p=0.021$).}\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=0.62\linewidth]{figures/fimm_pear1_replication.png}
-\caption{PEAR1 effect on drug resistance in Beat AML ($x$) and FIMM ($y$) for the 75 drugs tested in both cohorts, adjusted as in Table~\ref{tab:pear1}. Points in the upper-right and lower-left quadrants agree in direction. Blue: $q<0.10$ in Beat AML. Circled: the three drugs whose direction was fixed in advance.}
-\label{fig:pear1}
-\end{figure}
-
-\subsection{Clinical validation: induction response}\label{sec:indresp}
-Table~\ref{tab:clinical} gives the induction results. The \emph{observed} ex vivo cytarabine drug-standardized AUC ($\z$), available for the 145 clinical-cohort patients whose cells were tested with cytarabine, does not separate refractory from responding patients (univariate AUROC $0.49$; adjusted odds ratio $1.02$ per SD, $p=0.94$). The \emph{predicted} $\z$ does not improve on ELN2017 and age either (cross-validated AUROC $0.736$ vs $0.739$). In the 7+3/HiDAC subset it reaches borderline significance ($p=0.049$), but in the unexpected direction: patients predicted to be more cytarabine-resistant were \emph{less} often refractory. We treat this as noise. PEAR1 and LSC17 did not add to ELN and age here either.
-\begin{table}[ht]
-\small
-\centering
-\caption{Refractory vs complete response after standard-chemotherapy induction. OR per SD of the added term, adjusted for ELN2017 and age. AUROC: 20$\times$ repeated 5-fold cross-validation. $p$: likelihood-ratio test against ELN + age. The observed-$\z$ row is fitted on the 145 patients tested with cytarabine, so its AUROC is not directly comparable.}
-\label{tab:clinical}
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}llcccc@{}}
-\toprule
-Cohort & Model & $n$ (refractory) & OR per SD [95\% CI] & CV AUROC & $p$\\
-\midrule
-All standard chemo & ELN + age & 238 (74) & -- & 0.739 & --\\
- & + observed cytarabine $\z$ & 145 (40) & 1.02 [0.67, 1.54] & 0.707 & 0.94\\
- & + predicted cytarabine $\z$ & 238 (74) & 0.78 [0.57, 1.07] & 0.736 & 0.13\\
- & + PEAR1 + LSC17 & 238 (74) & -- & 0.733 & 0.23\\
-\midrule
-7+3 / HiDAC & ELN + age & 175 (45) & -- & 0.719 & --\\
- & + observed cytarabine $\z$ & 110 (30) & 1.17 [0.71, 1.92] & 0.733 & 0.53\\
- & + predicted cytarabine $\z$ & 175 (45) & 0.68 [0.46, 1.01] & 0.738 & 0.049\\
-\bottomrule
-\end{tabular}
-\end{table}
-\subsection{Clinical validation: survival and external replication}\label{sec:survival}
-In Beat AML, a higher predicted cytarabine-resistance score was associated with shorter overall survival: hazard ratio $1.50$ per SD alone ($[1.22, 1.85]$, $p<0.001$) and $1.33$ ($[1.09, 1.62]$, $p=0.005$) after adjustment for ELN2017 and age (229 patients, 100 deaths; C-index $0.744\rightarrow0.754$). The observed score showed no association ($0.91$, $[0.72, 1.15]$, $p=0.43$; 142 patients). The association was unchanged after adjustment for de novo status ($1.32$) and similar in de novo patients only ($1.28$, $[1.00, 1.65]$, $p=0.052$).
-
-This association was the pre-specified target for external validation, and it \textbf{did not replicate} (Table~\ref{tab:tcga}). In TCGA-LAML, the adjusted hazard ratio was $0.94$ ($[0.74, 1.19]$, $p=0.59$; 138 non-APL patients, 91 deaths), and the predicted score did not improve on approximate ELN and age (C-index $0.640$ vs $0.638$). Including APL patients did not change this.
-\begin{table}[ht]
-\small
-\centering
-\caption{Overall survival: hazard ratio per SD of the predicted cytarabine $\z$ (higher = predicted more resistant), from the frozen M1 model. TCGA uses an approximate ELN2017 (karyotype + mutations).}
-\label{tab:tcga}
-\begin{tabular}{@{}llcccc@{}}
-\toprule
-Cohort & Adjustment & Patients (deaths) & HR per SD [95\% CI] & $p$ & C-index\\
-\midrule
-Beat AML & none & 229 (100) & 1.50 [1.22, 1.85] & $<0.001$ & 0.611\\
-Beat AML & ELN + age & 229 (100) & 1.33 [1.09, 1.62] & 0.005 & 0.754\\
-TCGA-LAML, non-APL & none & 138 (91) & 1.04 [0.83, 1.31] & 0.74 & 0.508\\
-TCGA-LAML, non-APL & ELN + age & 138 (91) & 0.94 [0.74, 1.19] & 0.59 & 0.640\\
-TCGA-LAML, all & ELN + age & 151 (94) & 0.88 [0.70, 1.11] & 0.27 & 0.663\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -450,13 +351,6 @@ We explored both waves before modelling, using the same training (Waves1+2) and 
 \includegraphics[width=0.75\linewidth]{figures/exploration/survival_km.png}
 \caption{Overall survival by split (Kaplan--Meier). Median survival is about 1.5 years in Waves1+2 and 1.0 year in Waves3+4, and follow-up ends near 7 and 3.4 years. Ranking metrics such as the concordance index are more appropriate than raw curves for this comparison.}
 \label{fig:km}
-\end{figure}
-
-\begin{figure}[ht]
-\centering
-\includegraphics[width=0.75\linewidth]{figures/exploration/drug_drug_corr.png}
-\caption{Spearman correlation of AUC between drugs in training patients, ordered by mean AUC. The median pairwise correlation is 0.29, so a patient resistant to one drug is often resistant to others. This shared factor motivates the drug-standardized target.}
-\label{fig:drugcorr}
 \end{figure}
 
 \begin{figure}[ht]
